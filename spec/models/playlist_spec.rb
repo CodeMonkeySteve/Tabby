@@ -26,6 +26,18 @@ RSpec.describe Playlist do
     expect(playlist.reload.ordered_songs).to eq songs
   end
 
+  it "adds a song just before another in each playlist that has it" do
+    other = create(:playlist, user:, songs: [songs.third, songs.second])
+    untouched = create(:playlist, user:, songs: [songs.third])
+    song = create(:song, title: "New")
+    Playlist.insert_before!(song, songs.second)
+    Playlist.insert_before!(song, songs.second) # (not twice)
+
+    expect(playlist.reload.ordered_songs).to eq [songs.first, song, songs.second]
+    expect(other.reload.ordered_songs).to eq [songs.third, song, songs.second]
+    expect(untouched.reload.ordered_songs).to eq [songs.third]
+  end
+
   it "finds the songs before and after a song" do
     playlist.include_song!(songs.third)
     expect(playlist.neighbors_of(songs.first)).to eq [nil, songs.second]

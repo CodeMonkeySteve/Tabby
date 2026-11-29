@@ -26,7 +26,7 @@ class Playlist < ApplicationRecord
     songs.in_order_of(:id, song_ids)
   end
 
-  # Atomically adds or removes a song, without disturbing concurrent changes to the rest of the playlist
+  # Atomically adds or removes a song
   def include_song!(song, included: true)
     ids =
       if included
@@ -36,6 +36,16 @@ class Playlist < ApplicationRecord
       end
     self.class.where(id:).update_all(["song_ids = #{ids}, updated_at = :now", { id: song.id, now: Time.current }])
     reload
+  end
+
+  # Adds a song just before another in each playlist that has the other (a new version beside the one it supersedes)
+  def self.insert_before!(song, other)
+    where('? = ANY(song_ids)', other.id).find_each do |playlist|
+      playlist.with_lock do
+        ids = playlist.song_ids - [song.id]
+        playlist.update!(song_ids: ids.insert(ids.index(other.id), song.id))
+      end
+    end
   end
 
   # Moves songs to the given order, keeping any added concurrently at the end and dropping any since removed

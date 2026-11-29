@@ -6,6 +6,7 @@ class Song < ApplicationRecord
   include PassiveColumns
   extend FriendlyId
   include Song::Songsterr
+  include Song::VideoTab
   include Song::CoverArt
 
   INSTRUMENT_TYPES = [
