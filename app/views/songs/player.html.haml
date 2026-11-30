@@ -152,6 +152,8 @@
                 = image_tag 'metronome-icon.svg', class: 'icon'
               %a.at-loop.disabled{href: '#', title: "Loop", data: { action: 'player#toggleLoop', player: { target: 'loop' } }}
                 %i.fas.fa-retweet
+              %a.at-notation{href: '#', title: "Standard Notation", data: { action: 'player#toggleNotation', player: { target: 'notation' } }}
+                %i.fas.fa-music
               .btn-group.dropup
                 %button.btn.dropdown-toggle{type: 'button', title: "Playlists", aria: { expanded: false, haspopup: true }, data: { bs: { toggle: 'dropdown', 'auto-close': 'outside' } }}
                   %i.fas.fa-folder-plus{playlist_icon_attributes(@song, @playlists)}

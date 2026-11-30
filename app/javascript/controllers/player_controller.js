@@ -19,7 +19,7 @@ export default class extends Controller {
   static targets = [
     "canvas", "dock", "trackList", "trackPanel", "playerLoading",
     "songTitle", "songArtist", "timePosition", "timeSliderValue",
-    "playPause", "countIn", "metronome", "loop", "tabEdit", "synth",
+    "playPause", "countIn", "metronome", "loop", "notation", "tabEdit", "synth",
     "speedLabel", "speedSlider", "zoomLabel", "zoomSlider", "trackTemplate",
     "volumeLabel", "volumeSlider", "volumeIcon", "osd", "osdIcon", "osdText",
   ]
@@ -161,6 +161,7 @@ export default class extends Controller {
 
   async handleScoreLoaded(score) {
     this.loadTrackTabs(score)
+    this.restoreNotation(score)  // before AlphaTab first renders it
     this.songTitleTarget.innerText = this.songValue.title ?? score.title
 
     let artist = this.songValue.artist ?? score.artist
@@ -361,6 +362,36 @@ export default class extends Controller {
   setLoop(on) {
     this.loopTarget.classList.toggle("active", on)
     this.api.isLooping = on
+  }
+
+  toggleNotation(e) {
+    e.preventDefault()
+    e.stopPropagation()
+    if (!this.api.score) return
+    const on = !this.notationTarget.classList.contains("active")
+    this.setNotation(this.api.score, on)
+    localStorage.setItem('playerNotation', on)
+    this.api.render()
+  }
+
+  // Shows standard notation with the tab of every tab staff, or not, as last chosen for any song, else as the score has it
+  restoreNotation(score) {
+    const stored = localStorage.getItem('playerNotation')
+    if (stored !== null) {
+      this.setNotation(score, stored === 'true')
+    } else {
+      const staves = this.tabStaves(score)
+      this.notationTarget.classList.toggle("active", staves.length > 0 && staves.every(staff => staff.showStandardNotation))
+    }
+  }
+
+  setNotation(score, on) {
+    this.notationTarget.classList.toggle("active", on)
+    for (const staff of this.tabStaves(score)) staff.showStandardNotation = on
+  }
+
+  tabStaves(score) {
+    return score.tracks.flatMap(track => track.staves).filter(staff => staff.showTablature)
   }
 
   toggleTracks(e) {

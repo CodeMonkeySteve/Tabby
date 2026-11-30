@@ -378,6 +378,12 @@ RSpec.describe SongsController do
       expect(body.at_css('.at-fretboard select[data-fretboard-target="key"]')).to be_present
     end
 
+    it "has the standard notation toggle" do
+      get :player, params: { id: song }
+      toggle = response.parsed_body.at_css('.at-player-right a.at-notation[data-action="player#toggleNotation"]')
+      expect(toggle['data-player-target']).to eq 'notation'
+    end
+
     it "includes the user's note" do
       create(:song_note, user:, song:, speed: 0.75, looping: true)
       create(:song_note, song:, speed: 0.5)
