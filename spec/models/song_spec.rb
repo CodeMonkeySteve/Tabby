@@ -111,6 +111,36 @@ RSpec.describe Song do
     end
   end
 
+  describe "backing track" do
+    let(:backed_score) { upload_fixture('Practice Etude (backing track).gp', 'audio/x-gtp') }
+    let(:backed_sync_points) do
+      [{ 'barIndex' => 0, 'barOccurence' => 0, 'barPosition' => 0, 'millisecondOffset' => 500 },
+       { 'barIndex' => 8, 'barOccurence' => 0, 'barPosition' => 0, 'millisecondOffset' => 16500 }]
+    end
+
+    it "takes a new score's backing track as the audio, with its sync points" do
+      song = create(:song, :with_audio, sync_points: [{ 'barIndex' => 0, 'millisecondOffset' => 0 }])
+      song.update!(score: backed_score)
+      song.reload
+
+      expect(song.audio.read).to eq file_fixture('empty.mp3').binread
+      expect(song.audio.original_filename).to eq "Tabby - Practice Etude.mp3"
+      expect(song.audio.mime_type).to eq 'audio/mpeg'
+      expect(song.sync_points).to eq backed_sync_points
+      expect(song.track_types).to eq %w[bass]
+    end
+
+    it "keeps audio given with the score, and the audio and sync points of a score without a backing track" do
+      song = create(:song, score: backed_score, audio: upload_fixture('empty.mp3', 'audio/mpeg'), sync_points: [])
+      expect(song.reload.audio.original_filename).to eq 'empty.mp3'
+      expect(song.sync_points).to eq []
+
+      song = create(:song, :with_audio, sync_points: backed_sync_points.take(1))
+      expect(song.reload.audio.original_filename).to eq 'empty.mp3'
+      expect(song.sync_points).to eq backed_sync_points.take(1)
+    end
+  end
+
   it "searches by title and artist" do
     schism = create(:song, title: "Schism", artist: "Tool", track_types: %w[bass])
     lateralus = create(:song, title: "Lateralus", artist: "Tool", track_types: %w[bass])

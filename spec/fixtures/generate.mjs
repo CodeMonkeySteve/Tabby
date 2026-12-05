@@ -1,6 +1,7 @@
 // Generates the fixtures derived from "Practice Etude.alphatex": node spec/fixtures/generate.mjs
-//   Practice Etude.gp      the etude's bass part, as Guitar Pro 7
-//   songsterr/             the etude as a Songsterr song: its page, parts (with a guitar and drums added), and video points
+//   Practice Etude.gp                  the etude's bass part, as Guitar Pro 7
+//   Practice Etude (backing track).gp  the same, with empty.mp3 as its backing track and two sync points
+//   songsterr/                         the etude as a Songsterr song: its page, parts (with a guitar and drums added), and video points
 import { readFileSync, writeFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import * as alphaTab from '../../lib/alpha_tab/node_modules/@coderline/alphatab/dist/alphaTab.mjs'
@@ -13,6 +14,17 @@ const importer = new alphaTab.importer.AlphaTexImporter()
 importer.initFromString(readFileSync(fixture('Practice Etude.alphatex'), 'utf8'), settings)
 const score = importer.readScore()
 writeFileSync(fixture('Practice Etude.gp'), new alphaTab.exporter.Gp7Exporter().export(score, settings))
+
+// --- Backing track ---
+
+const backedScore = alphaTab.importer.ScoreLoader.loadScoreFromBytes(readFileSync(fixture('Practice Etude.gp')), settings)
+backedScore.backingTrack = new alphaTab.model.BackingTrack()
+backedScore.backingTrack.rawAudioFile = new Uint8Array(readFileSync(fixture('empty.mp3')))
+backedScore.applyFlatSyncPoints([
+  { barIndex: 0, barOccurence: 0, barPosition: 0, millisecondOffset: 500 },
+  { barIndex: 8, barOccurence: 0, barPosition: 0, millisecondOffset: 16500 },
+])
+writeFileSync(fixture('Practice Etude (backing track).gp'), new alphaTab.exporter.Gp7Exporter().export(backedScore, settings))
 
 // --- Songsterr ---
 

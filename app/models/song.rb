@@ -8,6 +8,7 @@ class Song < ApplicationRecord
   include Song::Songsterr
   include Song::VideoTab
   include Song::CoverArt
+  include Song::BackingTrack
 
   INSTRUMENT_TYPES = [
     :drums,     # drums and percussion

@@ -38,6 +38,19 @@ class AlphaTab < Nodo::Core
     }
   JS
 
+  # Writes a Guitar Pro 8 score's embedded backing track audio to audioPath, returning its flat sync points, or null if it has none
+  function :extract_backing_track, <<~JS
+    async (path, audioPath) => {
+      const fileData = await fs.promises.readFile(path);
+      const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(fileData), new alphaTab.Settings());
+      const audio = score.backingTrack?.rawAudioFile;
+      if (!audio) return null;
+
+      await fs.promises.writeFile(audioPath, audio);
+      return { syncPoints: score.exportFlatSyncPoints() };
+    }
+  JS
+
   # Converts Songsterr page metadata and track JSON into a Guitar Pro 7 file; see lib/alpha_tab/songsterr_to_gp.js
   function :songsterr_to_gp, File.read("#{__dir__}/alpha_tab/songsterr_to_gp.js"), timeout: 120
 end
