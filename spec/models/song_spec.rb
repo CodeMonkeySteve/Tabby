@@ -18,6 +18,19 @@ RSpec.describe Song do
     expect(song.sync_points).to have(2).items
   end
 
+  it "is an upload unless imported, and may repeat the title and artist of another only if both are uploads" do
+    upload = create(:song)
+    expect(upload).to be_upload
+    expect(build(:song)).to be_valid
+    expect(build(:song, source: :songsterr)).to be_valid
+
+    create(:song, source: :songsterr)
+    duplicate = build(:song, source: :songsterr)
+    expect(duplicate).not_to be_valid
+    expect(duplicate.errors[:title]).to eq ["has already been taken"]
+    expect(build(:song, source: :songsterr, artist: "Other")).to be_valid
+  end
+
   it "stores the instrument type of each track, in order and with repeats" do
     song = create(:song, track_types: %i[guitar bass guitar other])
     expect(song.reload.track_types).to eq %w[guitar bass guitar other]

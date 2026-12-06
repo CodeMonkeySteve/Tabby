@@ -5,6 +5,7 @@ require 'alpha_tab'
 class Song < ApplicationRecord
   include PassiveColumns
   extend FriendlyId
+  include Song::Import
   include Song::Songsterr
   include Song::VideoTab
   include Song::CoverArt
@@ -30,7 +31,11 @@ class Song < ApplicationRecord
   # The instrument type of each score track, in track order (so not a torque-postgresql EnumSet, which is unordered and unique)
   attribute :track_types, :string, array: true, default: ->{ [] }
 
+  # Where the score came from: an upload (the default), or an importer (see Song.import)
+  torque_enum :source
+
   validates :title, presence: true
+  validates :title, uniqueness: { scope: %i[artist source] }, unless: :upload?
   validates :score_data, presence: true
   validates :track_types, instrument_types: true
 

@@ -27,6 +27,18 @@ CREATE TYPE public.instrument_type AS ENUM (
 );
 
 
+--
+-- Name: song_source; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.song_source AS ENUM (
+    'upload',
+    'songsterr',
+    'video_tab',
+    'transcription'
+);
+
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -685,7 +697,8 @@ CREATE TABLE public.songs (
     songsterr_id integer,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    genres character varying[] DEFAULT '{}'::character varying[] NOT NULL
+    genres character varying[] DEFAULT '{}'::character varying[] NOT NULL,
+    source public.song_source DEFAULT 'upload'::public.song_source NOT NULL
 );
 
 
@@ -1380,6 +1393,13 @@ CREATE INDEX index_songs_on_songsterr_id ON public.songs USING btree (songsterr_
 
 
 --
+-- Name: index_songs_on_source_and_title_and_artist; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_songs_on_source_and_title_and_artist ON public.songs USING btree (source, title, artist) NULLS NOT DISTINCT WHERE (source <> 'upload'::public.song_source);
+
+
+--
 -- Name: index_songs_on_track_types; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1543,6 +1563,8 @@ ALTER TABLE ONLY public.alternate_tabs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261205000001'),
+('20261205000000'),
 ('20261012000000'),
 ('20261004000000'),
 ('20261003120000'),

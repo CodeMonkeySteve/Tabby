@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 namespace :video_tab do
-  desc "Import songs read from tab videos (each a directory with score.gp, audio, and sync_points.json), replacing those with " \
-       "the same title and artist, but keeping Songsterr imports beside them"
+  desc "Import songs read from tab videos (each a directory with score.gp, audio, and sync_points.json), replacing earlier " \
+       "video-tab imports with the same title and artist"
   task import: :environment do |_task, args|
     directories = args.extras.presence or abort "Usage: bin/rails 'video_tab:import[DIRECTORY,...]'"
     failed = directories.count do |directory|

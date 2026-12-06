@@ -3,6 +3,8 @@
 %div{id: dom_id(@song)}
   %h1= @song.title
   %h3= @song.artist
+  - if (badge = song_source_badge(@song))
+    %p= badge
 
   = link_to player_path(@song), class: 'btn btn-success px-5' do
     %i.bi.bi-play-circle

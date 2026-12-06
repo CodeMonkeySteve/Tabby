@@ -22,11 +22,11 @@ RSpec.describe SongsterrImportJob do
 
   def perform = described_class.perform_now(user, match.to_h)
 
-  it "saves the imported song, broadcasting progress and then the song's card" do
+  it "broadcasts the import's progress and then the song's card" do
     create(:playlist, name: "Gig", user:)
     allow(Song).to receive(:from_songsterr).with(match.url) do |_url, &log|
       log.("Downloading 3 tracks")
-      build(:song, songsterr_song: build(:songsterr_song, id: 1001, song: nil))
+      create(:song, source: :songsterr, songsterr_song: build(:songsterr_song, id: 1001, song: nil))
     end
 
     broadcasts = capture_turbo_stream_broadcasts(stream) { perform }
@@ -45,7 +45,7 @@ RSpec.describe SongsterrImportJob do
     allow(Song).to receive(:from_songsterr).with(match.url) do |_url, &log|
       log.("Downloading 3 tracks")
       log.(warning)
-      build(:song, songsterr_song: build(:songsterr_song, id: 1001, song: nil))
+      create(:song, source: :songsterr, songsterr_song: build(:songsterr_song, id: 1001, song: nil))
     end
 
     card = capture_turbo_stream_broadcasts(stream) { perform }.last
@@ -57,7 +57,7 @@ RSpec.describe SongsterrImportJob do
   it "drops the import log from the song's card when it has no warnings" do
     allow(Song).to receive(:from_songsterr).with(match.url) do |_url, &log|
       log.("Downloading 3 tracks")
-      build(:song, songsterr_song: build(:songsterr_song, id: 1001, song: nil))
+      create(:song, source: :songsterr, songsterr_song: build(:songsterr_song, id: 1001, song: nil))
     end
 
     expect(capture_turbo_stream_broadcasts(stream) { perform }.last.at_css('.songsterr-log')).to be_nil
@@ -75,7 +75,7 @@ RSpec.describe SongsterrImportJob do
   end
 
   it "broadcasts and logs the failure of an invalid song" do
-    allow(Song).to receive(:from_songsterr).and_return(Song.new(title: ""))
+    allow(Song).to receive(:from_songsterr).and_raise(ActiveRecord::RecordInvalid, Song.new(title: "").tap(&:validate))
     allow(Rails.logger).to receive(:error)
     broadcasts = capture_turbo_stream_broadcasts(stream) { perform }
     expect(broadcasts.last.at_css('.alert-danger').text).to include "Title can't be blank"

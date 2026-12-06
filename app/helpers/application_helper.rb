@@ -1,6 +1,12 @@
 # frozen_string_literal: true
 
 module ApplicationHelper
+  SOURCE_BADGE_CLASSES = {
+    'songsterr' => 'songsterr-badge',
+    'video_tab' => 'text-bg-primary',
+    'transcription' => 'text-bg-info',
+  }.freeze
+
   def nav_link(path, name = nil, &)
     name ||= capture(&)
     a_opts = { class: ['nav-link'], 'data-turbo-frame': '_top' }
@@ -21,6 +27,12 @@ module ApplicationHelper
   def playlist_icon_attributes(song, playlists)
     { class: playlists.any? { it.song_ids.include?(song.id) } ? 'playlist-icon in-playlist' : 'playlist-icon',
       data: { song: song.id } }
+  end
+
+  # A badge naming where an imported song came from, which tells it from songs with the same title and artist; none for uploads
+  def song_source_badge(song)
+    badge_class = SOURCE_BADGE_CLASSES[song.source.to_s] or return
+    tag.span(song.source_text, class: ['badge', 'source-badge', badge_class])
   end
 
   # e.g. "Today", "Yesterday", "3 days ago", or "Jun 4" for dates over a week ago

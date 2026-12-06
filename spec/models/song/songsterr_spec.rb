@@ -31,7 +31,6 @@ RSpec.describe Song::Songsterr do
     stub_request(:get, match.image_url).to_return(body: file_fixture('cover.jpg').binread)
     messages = []
     song = Song.from_songsterr(url) { messages << it }
-    song.save!
 
     expect(song.reload.cover).to have_attributes(original_filename: "Tabby - Etudes.jpg", mime_type: 'image/jpeg')
     expect(messages).to include("Found cover art for Etudes on deezer")
@@ -46,7 +45,6 @@ RSpec.describe Song::Songsterr do
   it "imports score, audio, and sync points" do
     messages = []
     song = Song.from_songsterr(url) { messages << it }
-    song.save!
 
     expect(song.reload).to have_attributes(
       title: "Practice Etude", artist: "Tabby", tempo: 96, track_types: %w[guitar bass drums],
@@ -85,18 +83,20 @@ RSpec.describe Song::Songsterr do
     expect(Song.from_songsterr(url).track_types).to eq %w[vocals bass drums]
   end
 
-  it "updates an existing song instead of creating a duplicate" do
-    existing = create(:song, title: "Practice Etude", artist: "Tabby")
-    Song.from_songsterr(url).save!
-    Song.from_songsterr(url).save!
+  it "replaces its earlier import, leaving an upload with the same title and artist" do
+    upload = create(:song, title: "Practice Etude", artist: "Tabby")
+    song = Song.from_songsterr(url)
+    expect(Song.from_songsterr(url)).to eq song
 
-    expect(Song.count).to eq 1
-    expect(existing.reload.songsterr_song.id).to eq 1001
+    expect(song).to have_attributes(source: 'songsterr', title: "Practice Etude", artist: "Tabby")
+    expect(Song.count).to eq 2
+    expect(upload.reload.songsterr_song).to be_nil
   end
 
   it "replaces the Songsterr source of a song imported from another Songsterr song with the same title and artist" do
-    existing = create(:song, title: "Practice Etude", artist: "Tabby", songsterr_song: build(:songsterr_song, id: 1, song: nil))
-    Song.from_songsterr(url).save!
+    existing = create(:song, title: "Practice Etude", artist: "Tabby", source: :songsterr,
+                             songsterr_song: build(:songsterr_song, id: 1, song: nil))
+    Song.from_songsterr(url)
 
     expect(existing.reload.songsterr_song).to have_attributes(id: 1001, revision_id: 2002)
     expect(SongsterrSong.pluck(:id)).to eq [1001]

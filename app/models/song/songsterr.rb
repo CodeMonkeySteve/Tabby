@@ -7,10 +7,11 @@ module Song::Songsterr
   extend ActiveSupport::Concern
 
   module ClassMethods
-    # Builds (without saving) a Song from a Songsterr tab page URL, with score, audio, and sync points.  Audio and sync points come
-    # from the original recording's video when possible, otherwise from an alternative upload of the recording.  Yields progress
-    # messages, which are also logged.  Raises Songsterr::Error, leaving the database untouched, if the score or a usable recording
-    # can't be imported.
+    # Imports a Song from a Songsterr tab page URL, with score, audio, and sync points (see Song.import), replacing the song
+    # imported from the same Songsterr song.  Audio and sync points come from the original recording's video when possible,
+    # otherwise from an alternative upload of the recording.  Yields progress messages, which are also logged.  Raises
+    # Songsterr::Error or ActiveRecord::RecordInvalid, leaving the database untouched, if the score or a usable recording can't be
+    # imported.
     def from_songsterr(url, &block)
       log = ->(message) do
         logger.public_send(message.start_with?('Warning:') ? :warn : :info, "Songsterr import #{url}: #{message}")
@@ -37,41 +38,31 @@ module Song::Songsterr
         score_path = Pathname(dir).join("#{page.artist} - #{page.title}.gp".tr('/', '-'))
         score_path.binwrite(result['gp'].unpack1('m'))
 
-        source = SongsterrSong.find_by(id: page.song_id)
-        song = source&.song || find_by(title: page.title, artist: page.artist) || new
+        songsterr_song = SongsterrSong.find_by(id: page.song_id)
+        song = songsterr_song&.song || songsterr.find_or_initialize_by(title: page.title, artist: page.artist.presence)
         # a song matched by title and artist may have been imported from another Songsterr song, which this replaces
-        source ||= song.songsterr_song || song.build_songsterr_song
-        source.assign_attributes(id: page.song_id, revision_id: page.revision_id,
-                                 data: SongsterrSong.data_from(page, parts, video_id))
-        song.assign_attributes(
-          title: page.title,
-          artist: page.artist,
-          tempo: source.tempo,
-          genres: source.tags,
-          track_types: source.track_types,
-          sync_points:,
-        )
-        score_path.open('rb') { song.score = it }
-        audio_path.open('rb') { song.audio = it }
-
-        fetch_cover_art(song, log) unless song.cover
-        song
+        songsterr_song ||= song.songsterr_song || song.build_songsterr_song
+        songsterr_song.assign_attributes(id: page.song_id, revision_id: page.revision_id,
+                                         data: SongsterrSong.data_from(page, parts, video_id))
+        import(source: :songsterr, song:, title: page.title, artist: page.artist, tempo: songsterr_song.tempo,
+               genres: songsterr_song.tags, track_types: songsterr_song.track_types, sync_points:, score: score_path,
+               audio: audio_path, &log)
       end
     rescue ::Songsterr::Error => e
       logger.error("Songsterr import #{url} failed: #{e.message}")
       raise
     end
 
-    # The library's songs for Song::SongsterrMatches, by Songsterr song ID: those imported from them, or else with the same title
-    # and artist (ignoring case), which importing would replace
+    # The library's songs for Song::SongsterrMatches, by Songsterr song ID: those imported from them, or else Songsterr imports with
+    # the same title and artist (ignoring case), which importing would replace
     def for_songsterr_matches(matches)
       songs = left_joins(:songsterr_song).preload(:songsterr_song)
       songs = songs.where(songsterr_song: { id: matches.map(&:song_id) })
-                .or(songs.where('LOWER(title) IN (?)', matches.map { it.title.downcase }))
+                .or(songs.songsterr.where('LOWER(title) IN (?)', matches.map { it.title.downcase }))
                 .to_a
       matches.to_h do |match|
         song = songs.find { it.songsterr_song&.id == match.song_id } ||
-               songs.find { it.title.casecmp?(match.title) && it.artist.to_s.casecmp?(match.artist) }
+               songs.find { it.songsterr? && it.title.casecmp?(match.title) && it.artist.to_s.casecmp?(match.artist) }
         [match.song_id, song]
       end.compact
     end
@@ -97,18 +88,6 @@ module Song::Songsterr
       end
 
       raise ::Songsterr::Error, "No usable recording video:\n#{failures.join("\n")}"
-    end
-
-    # Attaches the song's cover art if it can be found, since the import doesn't depend on it
-    def fetch_cover_art(song, log)
-      log.("Searching for cover art")
-      if (match = song.fetch_cover_art)
-        log.("Found cover art for #{match.album} on #{match.source}")
-      else
-        log.("Warning: No cover art found")
-      end
-    rescue ::CoverArt::Error => e
-      log.("Warning: Can't fetch cover art: #{e.message}")
     end
   end
 end

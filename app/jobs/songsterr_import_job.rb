@@ -19,7 +19,6 @@ class SongsterrImportJob < ApplicationJob
       log << message
       Turbo::StreamsChannel.broadcast_append_to(stream, target: "#{match.frame_id}_log", html: tag.li(message))
     end
-    song.save!
     # the log is only worth keeping on the card for its warnings
     log = [] unless log.any? { it.start_with?('Warning:') }
     broadcast_card(stream, match, state: :imported, song:, user:, playlists: user.playlists.order(:name), log:)

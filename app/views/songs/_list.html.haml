@@ -30,5 +30,6 @@
             %a{href: player_path(song)}
               %h5.card-title= song.title
             %h6.card-text= song.artist
+            = song_source_badge(song)
             - song.instrument_types.each do |type|
               %span.badge.text-bg-secondary= type

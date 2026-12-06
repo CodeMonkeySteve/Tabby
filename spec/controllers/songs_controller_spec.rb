@@ -119,14 +119,16 @@ RSpec.describe SongsController do
       expect(study_group.at_css(".dropdown-menu form[action='#{playlist_song_path(imported)}']")).to be_present
     end
 
-    it "links songs already in the library by title and artist, since importing would replace them" do
-      manual = create(:song, title: "PRACTICE ETUDE", artist: "tabby")
+    it "links Songsterr imports by title and artist, since importing would replace them, but not other songs" do
+      imported = create(:song, title: "PRACTICE ETUDE", artist: "tabby", source: :songsterr)
+      create(:song, title: "Practice Etude", artist: "Study Group", source: :video_tab)
       allow(Songsterr::Search).to receive(:call).and_return(results)
       get :songsterr_search, params: { q: "practice etude" }
 
       etude = response.parsed_body.at_css('turbo-frame#songsterr_1001')
       expect(etude.at_css('form[action="/s/songsterr_import"]')).to be_nil
-      expect(etude.at_css("a[href='#{player_path(manual)}']")).to be_present
+      expect(etude.at_css("a[href='#{player_path(imported)}']")).to be_present
+      expect(response.parsed_body.at_css('turbo-frame#songsterr_1002 form[action="/s/songsterr_import"]')).to be_present
     end
 
     it "renders into the search results frame" do

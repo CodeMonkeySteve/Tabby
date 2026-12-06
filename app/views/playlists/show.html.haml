@@ -23,6 +23,7 @@
         = link_to playlist_player_path(@playlist, song), class: 'flex-grow-1 text-truncate text-reset text-decoration-none' do
           %strong= song.title
           %small.text-body-secondary= song.artist
+          = song_source_badge(song)
 - else
   %p.text-body-secondary No songs in this playlist yet
 
