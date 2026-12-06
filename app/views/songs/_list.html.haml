@@ -5,16 +5,18 @@
   - else
     %p.song-count.text-body-secondary= pluralize(@songs.length, "song")
   - if params[:q].present?
-    -# stays in the search results frame, which otherwise navigates the whole page
+    -# stays in the search results frame, which otherwise navigates the whole page, replacing the page's URL so it refreshes
     = link_to songsterr_search_songs_path(q: params[:q]), class: 'songsterr-search btn btn-outline-primary mb-3',
-      data: { turbo_frame: 'songs' } do
+      data: { turbo_frame: 'songs', turbo_action: 'replace' } do
       %i.bi.bi-globe
       Search Songsterr
   -# one wrapping row, so the gutters between cards are the same at every width, and cards in a row are the same height
   .row.row-cols-1.row-cols-md-3.g-3.mb-3
     - @songs.each do |song|
+      -# a song without a score (e.g. still being imported) can't be played, so it links to its page, showing its status
+      - link = song.score ? player_path(song) : song_path(song)
       .col
-        .song.card.h-100
+        .song.card.h-100{class: ('unplayable' unless song.score)}
           .card-body
             %span.float-end.d-flex
               %a.btn{href: edit_song_path(song)}
@@ -25,11 +27,13 @@
                   %i.bi.bi-folder-plus{playlist_icon_attributes(song, @playlists)}
                 .dropdown-menu.dropdown-menu-end.p-2{style: 'min-width: 220px'}
                   = render 'songs/playlist_menu', song:, playlists: @playlists
-            %a{href: player_path(song)}
+            %a{href: link}
               %img.cover.img-fluid.rounded-start.float-start.me-3{src: song.cover&.url || image_path('cover-default.png')}
-            %a{href: player_path(song)}
+            %a{href: link}
               %h5.card-title= song.title
             %h6.card-text= song.artist
             = song_source_badge(song)
             - song.instrument_types.each do |type|
               %span.badge.text-bg-secondary= type
+            - if !song.score && (analysis = song.latest_analysis)
+              = render 'songs/analysis_status', analysis:

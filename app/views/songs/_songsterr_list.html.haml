@@ -1,6 +1,6 @@
 .songs.container-fluid
   %p
-    = link_to songs_path(q: params[:q]), data: { turbo_frame: 'songs' } do
+    = link_to songs_path(q: params[:q]), data: { turbo_frame: 'songs', turbo_action: 'replace' } do
       %i.bi.bi-arrow-left
       Back to my songs
   - if @error

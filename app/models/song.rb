@@ -36,7 +36,8 @@ class Song < ApplicationRecord
 
   validates :title, presence: true
   validates :title, uniqueness: { scope: %i[artist source] }, unless: :upload?
-  validates :score_data, presence: true
+  # a song being processed may have neither yet, e.g. a Songsterr import's until it's imported
+  validates :score, presence: { message: "or audio is required" }, unless: ->{ audio || analyses.any? }
   validates :track_types, instrument_types: true
 
   friendly_id :title_and_artist, use: %i[sequentially_slugged history reserved], reserved_words: %w[new], treat_reserved_as_conflict: true
@@ -47,6 +48,7 @@ class Song < ApplicationRecord
   has_many :play_histories, dependent: nil
   has_many :notes, class_name: 'SongNote', dependent: nil
   has_many :alternate_tabs, dependent: nil
+  has_many :analyses, class_name: 'SongAnalysis', dependent: nil
   has_one  :songsterr_song, autosave: true, dependent: nil
 
   # The current user's note, e.g. `song.note || song.build_note`
@@ -91,6 +93,9 @@ class Song < ApplicationRecord
 
   # Alternate tabs index the old score's notes
   after_update :delete_alternate_tabs, if: :saved_change_to_score_data?
+
+  # The analysis last started or updated, which shows the song's status until it has a score
+  def latest_analysis = analyses.max_by(&:updated_at)
 
   # The saved slug, for URLs that work while the song has unsaved changes, e.g. redisplaying the edit form with a new title
   def to_param

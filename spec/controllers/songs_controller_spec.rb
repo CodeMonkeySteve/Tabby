@@ -131,6 +131,25 @@ RSpec.describe SongsController do
       expect(response.parsed_body.at_css('turbo-frame#songsterr_1002 form[action="/s/songsterr_import"]')).to be_present
     end
 
+    it "shows imports' progress and failures, refreshing the page as they progress" do
+      importing = SongsterrImportJob.start(Song.new(source: :songsterr, title: "Practice Etude", artist: "Tabby"))
+      importing.log!("Downloading 3 tracks")
+      failed = SongsterrImportJob.start(Song.new(source: :songsterr, title: "Practice Etude", artist: "Study Group"))
+      failed.update!(status: :failed, error: "No usable recording video")
+      allow(Songsterr::Search).to receive(:call).and_return(results)
+      get :songsterr_search, params: { q: "practice etude" }
+
+      doc = response.parsed_body
+      expect(doc.at_css('meta[name=turbo-refresh-method]')['content']).to eq 'morph'
+      etude = doc.at_css('turbo-frame#songsterr_1001')
+      expect(etude.text).to include "Importing…"
+      expect(etude.css('.analysis-log li').map(&:text)).to eq ["Downloading 3 tracks"]
+      expect(etude.at_css('turbo-cable-stream-source')).to be_present
+      study_group = doc.at_css('turbo-frame#songsterr_1002')
+      expect(study_group.at_css('.alert-danger').text).to eq "No usable recording video"
+      expect(study_group.at_css('form[action="/s/songsterr_import"] button').text).to include "Retry Import"
+    end
+
     it "renders into the search results frame" do
       allow(Songsterr::Search).to receive(:call).and_return([])
       request.headers['Turbo-Frame'] = 'songs'
@@ -161,17 +180,26 @@ RSpec.describe SongsController do
       Song::SongsterrMatch.new(song_id: 1001, artist: "Tabby", title: "Practice Etude", track_types: %w[bass keys other])
     end
 
-    it "imports in the background, showing the card's progress" do
+    it "creates the song without a score, importing it in the background and showing the card's progress" do
       freeze_time do
-        expect { post :songsterr_import, params: }
-          .to have_enqueued_job(SongsterrImportJob).with(user, match.to_h).at(SongsterrImportJob::START_DELAY.from_now)
+        expect { post :songsterr_import, params: }.to change(Song, :count).by 1
+        song = Song.sole
+        analysis = song.analyses.sole
+        expect(song).to have_attributes(source: 'songsterr', title: "Practice Etude", artist: "Tabby", score: nil)
+        expect(analysis).to have_attributes(tool: 'songsterr_import', status: 'queued', settings: match.to_h.as_json)
+        expect(SongsterrImportJob).to have_been_enqueued.with(analysis).at(SongProcessingJob::START_DELAY.from_now)
       end
 
       frame = response.parsed_body.at_css('turbo-frame#songsterr_1001')
       expect(frame.text).to include "Importing…"
       expect(frame.at_css('turbo-cable-stream-source')).to be_present
-      expect(frame.at_css('ul#songsterr_1001_log')).to be_present
       expect(frame.at_css('form')).to be_nil
+    end
+
+    it "imports again into the song imported from the match" do
+      imported = create(:song, title: "Practice Etude", artist: "Tabby", source: :songsterr)
+      expect { post :songsterr_import, params: }.not_to change(Song, :count)
+      expect(imported.analyses.sole).to have_attributes(tool: 'songsterr_import', status: 'queued')
     end
 
     it "rejects invalid Songsterr ids" do
@@ -344,6 +372,49 @@ RSpec.describe SongsController do
 
       patch :update, params: { id: song, song: { remove_cover: 'true' } }
       expect(song.reload.cover).to be_nil
+    end
+  end
+
+  describe "a song without a score" do
+    include ActiveJob::TestHelper
+
+    let(:analysis) { SongsterrImportJob.start(Song.new(source: :songsterr, title: "Schism", artist: "Tool"), song_id: 1001) }
+    let(:song) { analysis.song }
+
+    before { analysis.update!(status: :failed, error: "No usable recording video", log: [{ 'message' => "Downloading 3 tracks" }]) }
+
+    it "shows on the song list as unplayable, linking to its page with its status" do
+      get :index
+      card = response.parsed_body.at_css('.song.card.unplayable')
+      expect(card.css('a').pluck('href')).to include song_path(song)
+      expect(card.css('a').pluck('href')).not_to include player_path(song)
+      expect(card.at_css('.analysis-status.text-danger').text.strip).to eq "Songsterr import failed"
+    end
+
+    it "shows its analyses on its page, with their log and a retry, and a delete button instead of Play" do
+      get :show, params: { id: song }
+      body = response.parsed_body
+      expect(body.at_css("a[href='#{player_path(song)}']")).to be_nil
+      expect(body.at_css("form[action='#{song_path(song)}'] input[name=_method][value=delete]")).to be_present
+      expect(body.at_css('.analysis .alert-danger').text).to eq "No usable recording video"
+      expect(body.css('.analysis .analysis-log li').map(&:text)).to eq ["Downloading 3 tracks"]
+      expect(body.at_css("form[action='#{retry_analysis_song_path(song, tool: 'songsterr_import')}'] button").text).to include "Retry"
+    end
+
+    it "runs a tool again with the same settings" do
+      expect { post :retry_analysis, params: { id: song, tool: 'songsterr_import' } }
+        .to have_enqueued_job(SongsterrImportJob).with(analysis)
+      expect(response).to redirect_to song_path(song)
+      expect(analysis.reload).to have_attributes(status: 'queued', settings: { 'song_id' => 1001 }, error: nil, log: [])
+
+      expect { post :retry_analysis, params: { id: song, tool: 'bogus' } }.to raise_error ActionController::RoutingError
+    end
+
+    it "redirects the player to its page, and has no score to serve" do
+      get :player, params: { id: song }
+      expect(response).to redirect_to song_path(song)
+      get :score, params: { id: song }
+      expect(response).to have_http_status :not_found
     end
   end
 

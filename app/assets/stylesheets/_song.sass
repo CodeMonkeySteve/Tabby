@@ -1,4 +1,6 @@
 .song
+  &.unplayable
+    opacity: .7
   .card-body
     img.cover
       max-width: 80px
@@ -14,6 +16,11 @@ $songsterr-accent: #2a9d8f
   .songsterr-badge
     background-color: $songsterr-accent
     color: #fff
-  .songsterr-log
-    max-height: 8em
-    overflow-y: auto
+
+.analysis-log
+  max-height: 8em
+  overflow-y: auto
+
+// e.g. a Songsterr import's failure with each of its recording videos
+.analysis-error
+  white-space: pre-line

@@ -35,6 +35,15 @@ module ApplicationHelper
     tag.span(song.source_text, class: ['badge', 'source-badge', badge_class])
   end
 
+  # The state of a Songsterr search match's card, from the library's song for it (if any) and the song's Songsterr import
+  def songsterr_import_state(song, analysis)
+    if analysis&.in_progress? then :importing
+    elsif song&.score then :imported
+    elsif analysis&.failed? then :failed
+    else :available
+    end
+  end
+
   # e.g. "Today", "Yesterday", "3 days ago", or "Jun 4" for dates over a week ago
   def relative_date(date, today: Date.current)
     case (today - date).to_i

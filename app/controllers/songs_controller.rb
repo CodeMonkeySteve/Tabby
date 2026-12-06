@@ -7,7 +7,7 @@ class SongsController < ApplicationController
   before_action :find_playlist, only: :player
 
   def index
-    @songs = Song.search(params[:q]).sorted(params[:sort], user: Current.user)
+    @songs = Song.search(params[:q]).sorted(params[:sort], user: Current.user).preload(:analyses)
     @playlists = Current.user.playlists.order(:name)
   end
 
@@ -15,14 +15,16 @@ class SongsController < ApplicationController
   def songsterr_search
     params[:q].present? or return redirect_to songs_path
 
-    @matches = Songsterr::Search.call(params[:q]).map { Song::SongsterrMatch.from_result(it) }
+    # cached, since the page refreshes as its imports progress
+    results = Rails.cache.fetch(['songsterr_search', params[:q]], expires_in: 10.minutes) { Songsterr::Search.call(params[:q]) }
+    @matches = results.map { Song::SongsterrMatch.from_result(it) }
     @imported = Song.for_songsterr_matches(@matches)
     @playlists = Current.user.playlists.order(:name)
   rescue Songsterr::Error => e
     @error = "Can't search Songsterr: #{e.message}"
   end
 
-  # Starts importing a Songsterr song, showing its card's progress
+  # Starts importing a Songsterr song into its song (created without a score, if it's new), showing its card's progress
   def songsterr_import
     match = Song::SongsterrMatch.new(
       song_id: Integer(params.require(:song_id), 10),
@@ -31,9 +33,11 @@ class SongsController < ApplicationController
       # keeps each track's place, for the page URL's track index
       track_types: Array(params[:track_types]).map { Song::INSTRUMENT_TYPES.map(&:to_s).include?(it) ? it : 'other' },
     )
-    SongsterrImportJob.set(wait: SongsterrImportJob::START_DELAY).perform_later(Current.user, match.to_h)
-    render partial: 'songsterr_card', locals: { match:, state: :importing }
-  rescue ArgumentError, ActionController::ParameterMissing
+    song = Song.for_songsterr_matches([match])[match.song_id] ||
+           Song.new(source: :songsterr, title: match.title, artist: match.artist.presence)
+    SongsterrImportJob.start(song, **match.to_h)
+    render partial: 'songsterr_card', locals: { match:, song: }
+  rescue ArgumentError, ActionController::ParameterMissing, ActiveRecord::RecordInvalid
     head :bad_request
   end
 
@@ -102,12 +106,15 @@ class SongsController < ApplicationController
   end
 
   def player
+    @song.score or return redirect_to(@song)
+
     @playlists = Current.user.playlists.order(:name)
     @previous_song, @next_song = @playlist&.neighbors_of(@song)
     render layout: false
   end
 
   def score
+    @song.score or return head :not_found
     send_data(@song.score.read, filename: @song.score.original_filename, content_type: @song.score.mime_type, disposition: 'inline')
   end
 
@@ -126,6 +133,13 @@ class SongsController < ApplicationController
     else
       render json: @song.errors, status: :unprocessable_content
     end
+  end
+
+  # Runs a tool again on the song, e.g. after it failed
+  def retry_analysis
+    tool = params.expect(:tool).presence_in(Enum::SongAnalysisTool.values) or raise ActiveRecord::RecordNotFound
+    @song.analyses.find_by!(tool:).retry!
+    redirect_to @song, status: :see_other
   end
 
   def playlist

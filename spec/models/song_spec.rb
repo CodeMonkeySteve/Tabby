@@ -31,6 +31,16 @@ RSpec.describe Song do
     expect(build(:song, source: :songsterr, artist: "Other")).to be_valid
   end
 
+  it "needs a score or audio, unless a tool is processing it" do
+    song = build(:song, score: nil)
+    expect(song).not_to be_valid
+    expect(song.errors.full_messages).to eq ["Score or audio is required"]
+
+    song.audio = upload_fixture('empty.mp3', 'audio/mpeg')
+    expect(song).to be_valid
+    expect(SongsterrImportJob.start(Song.new(title: "Importing"))).to be_persisted
+  end
+
   it "stores the instrument type of each track, in order and with repeats" do
     song = create(:song, track_types: %i[guitar bass guitar other])
     expect(song.reload.track_types).to eq %w[guitar bass guitar other]

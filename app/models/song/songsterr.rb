@@ -7,12 +7,12 @@ module Song::Songsterr
   extend ActiveSupport::Concern
 
   module ClassMethods
-    # Imports a Song from a Songsterr tab page URL, with score, audio, and sync points (see Song.import), replacing the song
-    # imported from the same Songsterr song.  Audio and sync points come from the original recording's video when possible,
-    # otherwise from an alternative upload of the recording.  Yields progress messages, which are also logged.  Raises
-    # Songsterr::Error or ActiveRecord::RecordInvalid, leaving the database untouched, if the score or a usable recording can't be
-    # imported.
-    def from_songsterr(url, &block)
+    # Imports a Song from a Songsterr tab page URL, with score, audio, and sync points (see Song.import), into the given song, or
+    # else replacing the song imported from the same Songsterr song.  Audio and sync points come from the original recording's
+    # video when possible, otherwise from an alternative upload of the recording.  Yields progress messages, which are also
+    # logged.  Raises Songsterr::Error or ActiveRecord::RecordInvalid, leaving the database untouched, if the score or a usable
+    # recording can't be imported.
+    def from_songsterr(url, song: nil, &block)
       log = ->(message) do
         logger.public_send(message.start_with?('Warning:') ? :warn : :info, "Songsterr import #{url}: #{message}")
         block&.call(message)
@@ -38,10 +38,10 @@ module Song::Songsterr
         score_path = Pathname(dir).join("#{page.artist} - #{page.title}.gp".tr('/', '-'))
         score_path.binwrite(result['gp'].unpack1('m'))
 
-        songsterr_song = SongsterrSong.find_by(id: page.song_id)
-        song = songsterr_song&.song || songsterr.find_or_initialize_by(title: page.title, artist: page.artist.presence)
+        song ||= SongsterrSong.find_by(id: page.song_id)&.song ||
+                 songsterr.find_or_initialize_by(title: page.title, artist: page.artist.presence)
         # a song matched by title and artist may have been imported from another Songsterr song, which this replaces
-        songsterr_song ||= song.songsterr_song || song.build_songsterr_song
+        songsterr_song = song.songsterr_song || song.build_songsterr_song
         songsterr_song.assign_attributes(id: page.song_id, revision_id: page.revision_id,
                                          data: SongsterrSong.data_from(page, parts, video_id))
         import(source: :songsterr, song:, title: page.title, artist: page.artist, tempo: songsterr_song.tempo,
@@ -56,7 +56,7 @@ module Song::Songsterr
     # The library's songs for Song::SongsterrMatches, by Songsterr song ID: those imported from them, or else Songsterr imports with
     # the same title and artist (ignoring case), which importing would replace
     def for_songsterr_matches(matches)
-      songs = left_joins(:songsterr_song).preload(:songsterr_song)
+      songs = left_joins(:songsterr_song).preload(:songsterr_song, :analyses)
       songs = songs.where(songsterr_song: { id: matches.map(&:song_id) })
                 .or(songs.songsterr.where('LOWER(title) IN (?)', matches.map { it.title.downcase }))
                 .to_a

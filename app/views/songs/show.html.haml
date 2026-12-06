@@ -1,4 +1,6 @@
 - content_for :title, "#{@song.title} (#{@song.artist})"
+-# its analyses' progress refreshes the page
+- turbo_refreshes_with method: :morph, scroll: :preserve
 
 %div{id: dom_id(@song)}
   %h1= @song.title
@@ -6,9 +8,29 @@
   - if (badge = song_source_badge(@song))
     %p= badge
 
-  = link_to player_path(@song), class: 'btn btn-success px-5' do
-    %i.bi.bi-play-circle
-    Play
-  = link_to edit_song_path(@song), class: 'btn btn-secondary mx-1' do
-    %i.bi.bi-pencil-square
-    Edit
+  .d-flex.gap-1
+    - if @song.score
+      = link_to player_path(@song), class: 'btn btn-success px-5' do
+        %i.bi.bi-play-circle
+        Play
+    = link_to edit_song_path(@song), class: 'btn btn-secondary' do
+      %i.bi.bi-pencil-square
+      Edit
+    -# e.g. a failed import's song, which has nothing to play
+    - unless @song.score
+      = button_to song_path(@song), method: :delete, class: 'btn btn-outline-danger',
+        form: { data: { turbo_confirm: "Delete #{@song.title}?" } } do
+        %i.bi.bi-trash
+        Delete
+
+  - @song.analyses.sort_by(&:created_at).each do |analysis|
+    .analysis.card.mt-3{id: dom_id(analysis)}
+      .card-body
+        = render 'songs/analysis_status', analysis:
+        - if analysis.failed?
+          .analysis-error.alert.alert-danger.small.py-2.my-2= analysis.error
+          = button_to retry_analysis_song_path(@song, tool: analysis.tool), class: 'btn btn-sm btn-primary' do
+            %i.bi.bi-arrow-clockwise
+            Retry
+        - if analysis.log.any?
+          = render 'songs/analysis_log', messages: analysis.log.pluck('message')

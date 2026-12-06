@@ -93,6 +93,14 @@ RSpec.describe Song::Songsterr do
     expect(upload.reload.songsterr_song).to be_nil
   end
 
+  it "imports into the given song, such as one created without a score to import into" do
+    song = SongsterrImportJob.start(Song.new(source: :songsterr, title: "Practice Etude", artist: "Tabby")).song
+    expect(Song.from_songsterr(url, song:)).to eq song
+    expect(song.reload.score).to be_present
+    expect(song.songsterr_song.id).to eq 1001
+    expect(Song.count).to eq 1
+  end
+
   it "replaces the Songsterr source of a song imported from another Songsterr song with the same title and artist" do
     existing = create(:song, title: "Practice Etude", artist: "Tabby", source: :songsterr,
                              songsterr_song: build(:songsterr_song, id: 1, song: nil))

@@ -1,0 +1,9 @@
+-# The status of a song's analysis, refreshing the page as it progresses
+- if analysis.in_progress?
+  = turbo_stream_from analysis.song
+  .analysis-status.small.text-body-secondary
+    .spinner-border.spinner-border-sm.me-1{role: 'status', aria: { hidden: true }}
+    = "#{analysis.tool_text} #{analysis.status_text.downcase}…"
+- else
+  .analysis-status.small{class: analysis.failed? ? 'text-danger' : 'text-body-secondary'}
+    = "#{analysis.tool_text} #{analysis.status_text.downcase}"

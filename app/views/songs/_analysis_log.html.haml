@@ -1,0 +1,4 @@
+-# An analysis's progress messages, highlighting warnings
+%ul.analysis-log.list-unstyled.small.text-body-secondary.mt-2.mb-0
+  - messages.each do |message|
+    %li{class: ('text-warning-emphasis' if message.start_with?('Warning:'))}= message

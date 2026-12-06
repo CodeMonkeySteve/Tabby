@@ -57,6 +57,18 @@ RSpec.describe Song::Import do
     expect(playlist.reload.ordered_songs).to eq [other, song, songsterr] # replacing the song keeps its place
   end
 
+  it "imports a song without a score yet as a new song" do
+    other = create(:song, source: :video_tab, cover: file_fixture('cover.jpg').open)
+    playlist = create(:playlist, user: create(:user), songs: [other])
+    song = SongsterrImportJob.start(Song.new(source: :songsterr, title: "Practice Etude", artist: "Tabby")).song
+    messages = []
+
+    expect(import(source: :songsterr, song:) { messages << it }).to eq song
+    expect(song.reload.score).to be_present
+    expect(playlist.reload.ordered_songs).to eq [song, other]
+    expect(messages).to eq ["Creating Tabby - Practice Etude", "Copied the cover art of the Video tab version"]
+  end
+
   it "attaches cover art when found, and imports without it when the catalogs fail" do
     match = CoverArt::Match.new(source: :deezer, artist: "Tabby", title: "Practice Etude", album: "Etudes",
                                 image_url: 'https://cdn.example/etudes.jpg')

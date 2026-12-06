@@ -28,6 +28,30 @@ CREATE TYPE public.instrument_type AS ENUM (
 
 
 --
+-- Name: song_analysis_status; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.song_analysis_status AS ENUM (
+    'queued',
+    'running',
+    'succeeded',
+    'failed'
+);
+
+
+--
+-- Name: song_analysis_tool; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.song_analysis_tool AS ENUM (
+    'songsterr_import',
+    'transcription',
+    'auto_sync',
+    'video_tab'
+);
+
+
+--
 -- Name: song_source; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -653,6 +677,25 @@ ALTER SEQUENCE public.solid_queue_semaphores_id_seq OWNED BY public.solid_queue_
 
 
 --
+-- Name: song_analyses; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.song_analyses (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    song_id uuid NOT NULL,
+    tool public.song_analysis_tool NOT NULL,
+    status public.song_analysis_status DEFAULT 'queued'::public.song_analysis_status NOT NULL,
+    step character varying,
+    settings jsonb DEFAULT '{}'::jsonb NOT NULL,
+    details jsonb DEFAULT '{}'::jsonb NOT NULL,
+    log jsonb DEFAULT '[]'::jsonb NOT NULL,
+    error text,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
 -- Name: song_notes; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -689,7 +732,7 @@ CREATE TABLE public.songs (
     slug character varying,
     tempo integer,
     track_types public.instrument_type[] DEFAULT '{}'::public.instrument_type[] NOT NULL,
-    score_data jsonb NOT NULL,
+    score_data jsonb,
     audio_data jsonb,
     cover_data jsonb,
     sync_points jsonb,
@@ -1008,6 +1051,14 @@ ALTER TABLE ONLY public.solid_queue_scheduled_executions
 
 ALTER TABLE ONLY public.solid_queue_semaphores
     ADD CONSTRAINT solid_queue_semaphores_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: song_analyses song_analyses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.song_analyses
+    ADD CONSTRAINT song_analyses_pkey PRIMARY KEY (id);
 
 
 --
@@ -1351,6 +1402,13 @@ CREATE INDEX index_solid_queue_semaphores_on_key_and_value ON public.solid_queue
 
 
 --
+-- Name: index_song_analyses_on_song_id_and_tool; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_song_analyses_on_song_id_and_tool ON public.song_analyses USING btree (song_id, tool);
+
+
+--
 -- Name: index_song_notes_on_song_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1418,6 +1476,14 @@ CREATE UNIQUE INDEX index_songsterr_songs_on_song_id ON public.songsterr_songs U
 --
 
 CREATE UNIQUE INDEX index_users_on_email ON public.users USING btree (email);
+
+
+--
+-- Name: song_analyses fk_rails_2191e742ef; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.song_analyses
+    ADD CONSTRAINT fk_rails_2191e742ef FOREIGN KEY (song_id) REFERENCES public.songs(id) ON DELETE CASCADE;
 
 
 --
@@ -1563,6 +1629,8 @@ ALTER TABLE ONLY public.alternate_tabs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261206000001'),
+('20261206000000'),
 ('20261205000001'),
 ('20261205000000'),
 ('20261012000000'),
