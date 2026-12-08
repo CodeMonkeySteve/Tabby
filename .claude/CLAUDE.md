@@ -70,7 +70,7 @@ Fixtures (audio/score files) are in `spec/fixtures/`. `Practice Etude.gp` and th
 generated from `Practice Etude.alphatex` by `node spec/fixtures/generate.mjs`, so edit the source and regenerate them.
 
 JavaScript modules in `app/javascript/lib/` are tested with Node's built-in test runner (`spec/javascript/**/*.test.mjs`).
-`spec/javascript/resolve.mjs` resolves the importmap's bare specifiers (`lib/…`, `@coderline/alphatab`) for Node, and
+`lib/alpha_tab/resolve.mjs` resolves the importmap's bare specifiers (`lib/…`, `@coderline/alphatab`) for Node, and
 `spec/javascript/helpers.mjs` loads fixture scores with AlphaTab.
 
 ## Generators

@@ -102,6 +102,22 @@ class AlphaTabInspector < AlphaTab
   JS
 end
 
+# Reads back a converted transcription's bass track
+class TranscriptionInspector < AlphaTab
+  function :bass, <<~JS
+    async (base64) => {
+      const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(Buffer.from(base64, 'base64'), new alphaTab.Settings());
+      const track = score.tracks[0];
+      const staff = track.staves[0];
+      const notes = staff.bars.flatMap((bar) => bar.voices.flatMap((voice) => voice.beats.flatMap((beat) => beat.notes)));
+      return {
+        title: score.title, artist: score.artist, name: track.name, tuning: staff.tuning,
+        notes: notes.map((note) => [note.string, note.fret, note.realValue]),
+      };
+    }
+  JS
+end
+
 RSpec.describe AlphaTab do
   let(:alpha_tab) { described_class.new }
   let(:page) { Songsterr::Page.new(file_fixture('songsterr/page.html').read) }
@@ -121,6 +137,58 @@ RSpec.describe AlphaTab do
         expect(info['tracks'].pluck('name', 'isPercussion', 'stringCount')).to eq [["Piano", false, 0], ["Guitar", false, 6]]
         expect(info['tracks'].map { Song::Track.from_info(it).instrument_type }).to eq %i[keys guitar]
       end
+    end
+  end
+
+  describe '#musicxml_to_gp' do
+    # The transcription with its first note (an open low B on MuseScore's 5-string bass) moved to a string and fret, with another
+    # note played with it
+    def convert(string, fret, chord_fret: nil)
+      xml = file_fixture('Transcribed Bass.musicxml').read
+              .sub(%r{<string>5</string>\s*<fret>0</fret>}, "<string>#{string}</string><fret>#{fret}</fret>")
+      if chord_fret
+        chord = "<note><chord/><pitch><step>C</step><octave>2</octave></pitch><duration>1</duration><voice>1</voice>" \
+                "<type>16th</type><notations><technical><string>#{string}</string><fret>#{chord_fret}</fret></technical>" \
+                "</notations></note>"
+        xml = xml.sub(%r{(<string>#{string}</string><fret>#{fret}</fret>.*?</note>)}m) { "#{it}#{chord}" }
+      end
+      Tempfile.create(%w[transcription .musicxml]) do |file|
+        file.write(xml)
+        file.close
+        result = alpha_tab.musicxml_to_gp(file.path, "Another One Bites the Dust", "Queen")
+        [result.except('gp'), TranscriptionInspector.new.bass(result['gp'])]
+      end
+    end
+
+    it "converts a transcription's MusicXML into a Guitar Pro 7 score, fingering its bass on the fewest strings that reach it" do
+      result, bass = convert(4, 1) # F, on the E string
+      expect(result).to eq('bars' => 4, 'bassStrings' => [4], 'moved' => 0)
+      expect(bass).to include('title' => "Another One Bites the Dust", 'artist' => "Queen", 'name' => "Bass", 'tuning' => [43, 38, 33, 28])
+      expect(bass['notes'].size).to eq 13
+      expect(bass['notes'].first(3)).to eq [[1, 1, 29], [1, 4, 32], [1, 1, 29]]
+      expect(bass['notes']).to all(satisfy { |string, fret, _| string.between?(1, 4) && fret.between?(0, 5) })
+
+      result, bass = convert(5, 0) # the low B
+      expect(result).to include('bassStrings' => [5], 'moved' => 0)
+      expect(bass).to include('tuning' => [43, 38, 33, 28, 23])
+      expect(bass['notes'].first).to eq [1, 0, 23]
+
+      result, bass = convert(1, 25) # G#, beyond the G string's top fret
+      expect(result).to include('bassStrings' => [6], 'moved' => 0)
+      expect(bass).to include('tuning' => [48, 43, 38, 33, 28, 23])
+      expect(bass['notes'].first).to eq [6, 20, 68]
+    end
+
+    it "uses more strings when notes played together need them" do
+      result, bass = convert(4, 1, chord_fret: 2) # F and F#, both only on the E string of a 4-string
+      expect(result).to include('bassStrings' => [5], 'moved' => 0)
+      expect(bass['notes'].first(2).map(&:last)).to contain_exactly 29, 30
+    end
+
+    it "moves notes out of a 6-string's reach by octaves" do
+      result, bass = convert(1, 30) # C#, beyond the C string's top fret
+      expect(result).to include('bassStrings' => [6], 'moved' => 1)
+      expect(bass['notes'].first.last).to eq 61
     end
   end
 

@@ -18,7 +18,7 @@ RSpec.describe TranscriptionJob do
       expect([model, dtype]).to eq %w[medium float32]
       log.("Transcribing the bass")
       musicxml_path = Pathname(out_dir).join('score.musicxml')
-      FileUtils.cp(file_fixture('Practice Etude.musicxml'), musicxml_path)
+      FileUtils.cp(file_fixture('Transcribed Bass.musicxml'), musicxml_path)
       points = (0..bars).map do |bar|
         { 'barIndex' => bar, 'barOccurence' => 0, 'barPosition' => 0, 'millisecondOffset' => (bar * 2000) - 250 }
       end
@@ -28,17 +28,18 @@ RSpec.describe TranscriptionJob do
   end
 
   it "transcribes the song's audio into its score, with sync points for the audio" do
-    bars = AlphaTab.new.musicxml_to_gp(file_fixture('Practice Etude.musicxml').to_s, "", "")['bars']
+    bars = 4
     transcribe(bars:)
     perform_enqueued_jobs
 
     expect(analysis.reload).to have_attributes(status: 'succeeded', error: nil,
                                                details: { 'model' => 'medium', 'notes' => 9, 'tempo' => 120 })
-    expect(analysis.log.pluck('message')).to eq ["Transcribing the bass", "Converting the score"]
+    expect(analysis.log.pluck('message'))
+      .to eq ["Transcribing the bass", "Converting the score", "Fingered for a 5-string bass"]
     song.reload
     expect(song.score.original_filename).to eq "Tabby - Practice Etude.gp"
     expect(AlphaTab.new.score_info(song.score.download.path)).to include('title' => "Practice Etude", 'artist' => "Tabby")
-    expect(song).to have_attributes(tempo: 120, track_types: %w[keys guitar])
+    expect(song).to have_attributes(tempo: 120, track_types: %w[bass])
     expect(song.sync_points.first(2)).to eq sync_points
     expect(song.sync_points.size).to eq bars # without the MIDI's closing bar line
   end
