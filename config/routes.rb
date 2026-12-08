@@ -33,6 +33,7 @@ Rails.application.routes.draw do
       patch 'remove_cover' => 'songs#remove_cover'
       post 'playlist' => 'songs#playlist'
       post 'track' => 'songs#track_history'
+      post 'auto_sync' => 'songs#auto_sync'
       post 'analyses/:tool/retry' => 'songs#retry_analysis', as: 'retry_analysis'
     end
 

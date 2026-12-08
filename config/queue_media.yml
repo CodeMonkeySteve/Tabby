@@ -1,0 +1,8 @@
+# The media worker's Solid Queue process (bin/jobs -c config/queue_media.yml in the tabby-media image), which only works the media
+# queue; the main jobs service (config/queue.yml) dispatches its scheduled jobs and runs its recurring tasks
+production:
+  workers:
+    # one GPU job at a time
+    - queues: media
+      threads: 1
+      polling_interval: 1

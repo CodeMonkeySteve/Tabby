@@ -33,6 +33,8 @@
 # Ignore assets.
 /node_modules/
 /lib/alpha_tab/node_modules/
+/lib/media_tools/.venv/
+/lib/media_tools/**/__pycache__/
 /app/assets/builds/*
 !/app/assets/builds/.keep
 /public/assets
@@ -46,6 +48,8 @@
 
 # Ignore development files
 /.devcontainer
+/.idea
+/sandbox
 
 # Ignore Docker-related files
 /.dockerignore

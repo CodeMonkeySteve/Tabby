@@ -234,6 +234,44 @@ RSpec.describe SongsController do
     expect(response).to redirect_to song_path(assigns(:song))
   end
 
+  it "transcribes the bass of a song created with audio but no score" do
+    expect { post :create, params: { song: { title: "Schism", artist: "Tool", audio: fixture_file_upload('empty.mp3', 'audio/mpeg') } } }
+      .to have_enqueued_job(TranscriptionJob)
+    song = Song.sole
+    expect(song.score).to be_nil
+    expect(song.analyses.sole).to have_attributes(tool: 'transcription', status: 'queued')
+    expect(response).to redirect_to song_path(song)
+
+    expect { post :create, params: { song: attributes_for(:song, title: "Lateralus").as_json } }.not_to have_enqueued_job
+  end
+
+  it "syncs the score of a song created or updated with audio but no sync points" do
+    score = fixture_file_upload('Practice Etude.gp', 'audio/x-gtp')
+    audio = fixture_file_upload('empty.mp3', 'audio/mpeg')
+    expect { post :create, params: { song: { title: "Schism", score:, audio: } } }.to have_enqueued_job(AutoSyncJob)
+    expect(Song.sole.analyses.sole).to have_attributes(tool: 'auto_sync', status: 'queued')
+
+    synced = create(:song, title: "Lateralus", sync_points: [{ barIndex: 0, barOccurence: 0, barPosition: 0, millisecondOffset: 0 }])
+    expect { patch :update, params: { id: synced, song: { audio:, sync_points: synced.sync_points.to_json } } }
+      .not_to have_enqueued_job
+    unsynced = create(:song, title: "Parabola")
+    expect { patch :update, params: { id: unsynced, song: { title: "Parabol" } } }.not_to have_enqueued_job
+    expect { patch :update, params: { id: unsynced, song: { audio: } } }.to have_enqueued_job(AutoSyncJob)
+  end
+
+  it "#auto_sync replaces a song's sync points with ones found from its score and audio" do
+    song = create(:song, :with_audio)
+    get :show, params: { id: song }
+    expect(response.parsed_body.at_css("form[action='#{auto_sync_song_path(song)}'] button").text).to include "Auto Sync"
+    expect { post :auto_sync, params: { id: song } }.to have_enqueued_job(AutoSyncJob)
+    expect(response).to redirect_to song_path(song)
+
+    silent = create(:song, title: "Ticks & Leeches")
+    get :show, params: { id: silent }
+    expect(response.parsed_body.at_css("form[action='#{auto_sync_song_path(silent)}']")).to be_nil
+    expect { post :auto_sync, params: { id: silent } }.not_to have_enqueued_job
+  end
+
   describe "track types" do
     it "shows each track's instrument, noting overrides" do
       song.update!(track_types: %w[keys])
@@ -395,10 +433,10 @@ RSpec.describe SongsController do
       get :show, params: { id: song }
       body = response.parsed_body
       expect(body.at_css("a[href='#{player_path(song)}']")).to be_nil
-      expect(body.at_css("form[action='#{song_path(song)}'] input[name=_method][value=delete]")).to be_present
+      expect(response.parsed_body.at_css("form[action='#{song_path(song)}'] input[name=_method][value=delete]")).to be_present
       expect(body.at_css('.analysis .alert-danger').text).to eq "No usable recording video"
       expect(body.css('.analysis .analysis-log li').map(&:text)).to eq ["Downloading 3 tracks"]
-      expect(body.at_css("form[action='#{retry_analysis_song_path(song, tool: 'songsterr_import')}'] button").text).to include "Retry"
+      expect(response.parsed_body.at_css("form[action='#{retry_analysis_song_path(song, tool: 'songsterr_import')}'] button").text).to include "Retry"
     end
 
     it "runs a tool again with the same settings" do

@@ -1,0 +1,61 @@
+# syntax=docker/dockerfile:1
+# check=error=true
+
+# The media worker: the Tabby image plus its Python media tools (lib/media_tools) and MuseScore, working the media queue (see
+# config/queue_media.yml) on an NVIDIA GPU (Turing or newer: PyTorch's CUDA 13 builds dropped Pascal).  Build the Tabby image
+# first, then this one with a Hugging Face token that can read the gated MuScriptor models:
+#   podman build -t tabby .
+#   podman build -f Dockerfile.media --secret id=hf_token,src=$HOME/.cache/huggingface/token -t tabby-media .
+#   podman run -d --device nvidia.com/gpu=all -e RAILS_MASTER_KEY=... -e DATABASE_URL=... --name tabby-media tabby-media
+# It shares the main app's database and file storage (storage/files), so mount the same storage volume.
+
+ARG TABBY_IMAGE=tabby
+FROM $TABBY_IMAGE
+
+USER root
+
+# MuseScore, which engraves transcriptions; its AppImage is unpacked, as containers have no FUSE to mount it
+ARG MUSESCORE_APPIMAGE=https://github.com/musescore/MuseScore/releases/download/v4.7.7/MuseScore-Studio-4.7.7.261109195-x86_64.AppImage
+RUN apt-get update -qq && \
+    apt-get install --no-install-recommends -y libegl1 libgl1 libopengl0 libfontconfig1 libxkbcommon0 libnss3 libasound2t64 \
+      libglib2.0-0t64 libdbus-1-3 && \
+    rm -rf /var/lib/apt/lists /var/cache/apt/archives && \
+    cd /opt && \
+    curl -fsSL -o musescore.AppImage "$MUSESCORE_APPIMAGE" && \
+    chmod +x musescore.AppImage && \
+    ./musescore.AppImage --appimage-extract > /dev/null && \
+    mv squashfs-root musescore && \
+    chmod -R go+rX musescore && \
+    rm musescore.AppImage && \
+    ln -s /opt/musescore/AppRun /usr/local/bin/mscore
+# MuseScore sets Qt's platform from its own variable
+ENV QT_QPA_PLATFORM=offscreen \
+    MU_QT_QPA_PLATFORM=offscreen \
+    MUSCRIPTOR_MUSESCORE=/usr/local/bin/mscore
+RUN su app -c 'mscore --version'
+
+COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /usr/local/bin/uv
+
+USER 1000:1000
+
+# The Python environment (lib/media_tools/.venv, which MediaTools runs), with a Python uv installs, and the models it would
+# otherwise download when first run: Beat This!'s checkpoint, and the MuScriptor models' weights, which are gated on Hugging Face,
+# so the build needs a token (as a secret, which isn't kept in the image)
+ARG MUSCRIPTOR_MODELS=medium
+ENV UV_PYTHON_INSTALL_DIR=/app/lib/media_tools/.python \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    HF_HOME=/app/lib/media_tools/.huggingface \
+    TORCH_HOME=/app/lib/media_tools/.torch
+WORKDIR /app/lib/media_tools
+RUN uv sync --frozen --no-cache && \
+    .venv/bin/tabby-transcribe --help > /dev/null && \
+    .venv/bin/python -c 'from beat_this.inference import load_model; load_model("final0")'
+RUN --mount=type=secret,id=hf_token,uid=1000 \
+    for model in $MUSCRIPTOR_MODELS; do \
+      HF_TOKEN="$(cat /run/secrets/hf_token)" .venv/bin/hf download "MuScriptor/muscriptor-$model" model.safetensors config.json; \
+    done
+ENV HF_HUB_OFFLINE=1
+
+WORKDIR /app
+CMD ["bin/jobs", "-c", "config/queue_media.yml"]

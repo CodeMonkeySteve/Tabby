@@ -54,6 +54,7 @@ class SongsController < ApplicationController
 
     respond_to do |format|
       if @song.save
+        process_media
         format.html { redirect_to @song, notice: "Song was successfully created." }
         format.json { render :player, status: :created, location: @song }
       else
@@ -67,6 +68,7 @@ class SongsController < ApplicationController
     respond_to do |format|
       @song.assign_attributes(song_params)
       if @song.save
+        process_media if @song.saved_change_to_score_data? || @song.saved_change_to_audio_data?
         format.html { redirect_to url_from(params[:return_to]) || @song, notice: "Song was successfully updated", status: :see_other }
         format.json { render :player, status: :ok, location: @song }
       else
@@ -135,6 +137,12 @@ class SongsController < ApplicationController
     end
   end
 
+  # Replaces the song's sync points with ones found from its score and audio
+  def auto_sync
+    AutoSyncJob.start(@song) if @song.score && @song.audio
+    redirect_to @song, status: :see_other
+  end
+
   # Runs a tool again on the song, e.g. after it failed
   def retry_analysis
     tool = params.expect(:tool).presence_in(Enum::SongAnalysisTool.values) or raise ActiveRecord::RecordNotFound
@@ -178,6 +186,15 @@ private
     @playlist = Current.user.playlists.friendly.find(params.expect(:playlist_id))
     if params[:playlist_id] != @playlist.to_param
       redirect_to url_for(playlist_id: @playlist, params: request.query_parameters), status: :moved_permanently
+    end
+  end
+
+  # Transcribes the bass of a song's audio when it has no score, or syncs its score to its audio when it has no sync points
+  def process_media
+    if !@song.score
+      TranscriptionJob.start(@song) if @song.audio
+    elsif @song.audio && @song.sync_points.blank?
+      AutoSyncJob.start(@song)
     end
   end
 

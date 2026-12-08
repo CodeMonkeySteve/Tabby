@@ -16,6 +16,12 @@
     = link_to edit_song_path(@song), class: 'btn btn-secondary' do
       %i.bi.bi-pencil-square
       Edit
+    - if @song.score && @song.audio
+      = button_to auto_sync_song_path(@song), class: 'btn btn-outline-secondary',
+        title: "Find the sync points from the score and audio, replacing the current ones",
+        form: { data: { turbo_confirm: @song.sync_points.present? ? "Replace the sync points of #{@song.title}?" : nil } } do
+        %i.bi.bi-magic
+        Auto Sync
     -# e.g. a failed import's song, which has nothing to play
     - unless @song.score
       = button_to song_path(@song), method: :delete, class: 'btn btn-outline-danger',

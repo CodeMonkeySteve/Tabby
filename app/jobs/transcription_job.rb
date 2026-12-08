@@ -1,0 +1,41 @@
+# frozen_string_literal: true
+
+require 'alpha_tab'
+require 'media_tools'
+
+# Transcribes the bass of a song's audio into its score, with sync points for the audio (see MediaTools.transcribe), on the media
+# worker's GPU.  The settings choose MuScriptor's model size and precision.
+class TranscriptionJob < SongProcessingJob
+  DEFAULT_SETTINGS = { model: 'medium', dtype: 'float32' }.freeze
+
+  self.tool = :transcription
+  queue_as :media
+
+  # expected failures, recorded in the analysis rather than raised
+  discard_on MediaTools::Error, ActiveRecord::RecordInvalid
+
+  def perform(_analysis)
+    step :transcribe
+  end
+
+private
+
+  def transcribe
+    song = analysis.song
+    settings = DEFAULT_SETTINGS.merge(analysis.settings.symbolize_keys.slice(*DEFAULT_SETTINGS.keys))
+    Dir.mktmpdir('transcription') do |dir|
+      transcription = song.audio.download { MediaTools.transcribe(it.path, dir, **settings) { log(it) } }
+
+      log("Converting the score")
+      score = AlphaTab.new.musicxml_to_gp(transcription.musicxml_path.to_s, song.title, song.artist)
+      score_path = Pathname(dir).join("#{[song.artist, song.title].compact_blank.join(' - ')}.gp".tr('/', '-'))
+      score_path.binwrite(score['gp'].unpack1('m'))
+
+      result = transcription.result
+      score_path.open('rb') { song.score = it }
+      # the MIDI's last bar line ends the score, rather than starting a bar of it
+      song.update!(tempo: result['tempo'], sync_points: result['syncPoints'].select { it['barIndex'] < score['bars'] })
+      analysis.update!(details: result.except('syncPoints'))
+    end
+  end
+end

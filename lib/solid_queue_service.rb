@@ -27,11 +27,13 @@ class SolidQueueService < Async::Service::Managed::Service
 
 private
 
-  # Only this process runs jobs, so any Solid Queue processes still registered are gone: killed, or stopped before their worker
-  # released its jobs (the supervisor and worker wait out the same shutdown timeout, and the supervisor can exit first).
-  # Deregistering their workers releases the jobs back to the queue now, rather than Solid Queue failing them once they look dead.
+  # This service's supervisors are the only async ones (the media worker's is a fork supervisor, see bin/jobs), so any still
+  # registered are gone: killed, or stopped before their worker released its jobs (the supervisor and worker wait out the same
+  # shutdown timeout, and the supervisor can exit first).  Deregistering them and their workers releases the jobs back to the queue
+  # now, rather than Solid Queue failing them once they look dead.
   def release_abandoned_jobs
-    SolidQueue::Process.where.not(supervisor_id: nil).find_each(&:deregister)
-    SolidQueue::Process.find_each(&:deregister)
+    supervisors = SolidQueue::Process.where(kind: 'Supervisor(async)')
+    SolidQueue::Process.where(supervisor_id: supervisors.select(:id)).find_each(&:deregister)
+    supervisors.find_each(&:deregister)
   end
 end

@@ -42,7 +42,9 @@
     .mb-3
       = f.label :score, class: 'form-label'
       = f.hidden_field :score, value: @song.cached_score_data
-      = f.file_field :score, class: 'form-control'
+      = f.file_field :score, class: 'form-control', aria: { describedby: 'score-help' }
+      - if @song.new_record?
+        #score-help.form-text Without a score, the bass is transcribed from the audio, and synced to it
 
     - tracks = @song.persisted? ? (@song.score_tracks rescue []) : []
     - if tracks.any?

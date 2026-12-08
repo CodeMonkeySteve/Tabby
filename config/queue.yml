@@ -4,7 +4,8 @@ production:
     - polling_interval: 1
       batch_size: 500
   workers:
-    # Songsterr imports are heavy (yt-dlp, ffmpeg, AlphaTab), so two at once is plenty
-    - queues: '*'
+    # every queue but the media worker's (config/queue_media.yml); Songsterr imports are heavy (yt-dlp, ffmpeg, AlphaTab), so two
+    # at once is plenty
+    - queues: default
       threads: 2
       polling_interval: 1
