@@ -11,7 +11,7 @@ class UsersController < ApplicationController
     auth = request.env['omniauth.auth']
     user = User.find_or_create_from_omniauth!(auth, current_user)
     if current_user
-      redirect :back
+      redirect_back_or_to root_path
     else
       reset_session
       sign_in user

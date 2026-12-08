@@ -38,6 +38,12 @@ module Tabby
     # Development runs jobs in-process, where a restart loses them; production uses Solid Queue
     config.active_job.queue_adapter = :async
 
+    # Mission Control – Jobs (at /jobs) shows Solid Queue, whose tables every environment has, to admins (see AdminController)
+    # signed in to the app, rather than through its own HTTP Basic auth
+    config.mission_control.jobs.adapters = Set[:solid_queue]
+    config.mission_control.jobs.base_controller_class = 'AdminController'
+    config.mission_control.jobs.http_basic_auth_enabled = false
+
     config.app_generators do |g|
       g.orm :active_record
       g.template_engine :haml

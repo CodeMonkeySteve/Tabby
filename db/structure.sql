@@ -769,7 +769,8 @@ CREATE TABLE public.users (
     email character varying NOT NULL,
     instrument_types public.instrument_type[] DEFAULT '{}'::public.instrument_type[] NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL
+    updated_at timestamp(6) without time zone NOT NULL,
+    admin boolean DEFAULT false NOT NULL
 );
 
 
@@ -1629,6 +1630,7 @@ ALTER TABLE ONLY public.alternate_tabs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261207000000'),
 ('20261206000001'),
 ('20261206000000'),
 ('20261205000001'),

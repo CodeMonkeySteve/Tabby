@@ -15,6 +15,7 @@ gem 'bootsnap', require: false
 gem 'lograge'
 gem 'solid_cable'
 gem 'solid_queue'
+gem 'mission_control-jobs'
 
 # database
 gem 'pg'

@@ -17,6 +17,11 @@
         = nav_link songs_path, "Songs"
 
       %ul.navbar-nav.ms-auto
+        - if current_user&.admin?
+          %li.nav-item
+            %a.nav-link{href: mission_control_jobs_path, title: "Jobs"}
+              %span.d-lg-none.me-2 Jobs
+              %i.bi.bi-list-task
         - if current_user
           %li.nav-item
             %a.nav-link{href: settings_path, title: "Settings"}
