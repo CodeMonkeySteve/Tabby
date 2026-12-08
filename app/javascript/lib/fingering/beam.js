@@ -46,8 +46,8 @@ export default async function beam(problem, options = {}) {
   return fingering(states[0], beats, notes.length)
 }
 
-// Every way to play a beat's notes: a position for each, on different strings, within the maximum span
-function beatChoices(beatNotes, o) {
+// Every way to play a beat's notes (of a fingering problem): a position for each, on different strings, within the maximum span
+export function beatChoices(beatNotes, o = DEFAULTS) {
   const choices = []
   const choose = (chosen, used) => {
     if (chosen.length === beatNotes.length) {

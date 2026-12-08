@@ -57,8 +57,8 @@ class AlphaTab < Nodo::Core
   JS
 
   # Converts a transcription's MusicXML (engraved by MuseScore, see lib/media_tools) into a Guitar Pro 7 file with its bass tracks
-  # fingered on the fewest strings that can play their notes, returning it (base64), its bar count, each bass track's string count,
-  # and how many notes were moved by octaves into reach; see lib/alpha_tab/musicxml_to_gp.js
+  # fingered on the fewest strings that play their notes, returning it (base64), its bar count, each bass track's string count,
+  # and how many notes were moved by octaves into reach or dropped from chords; see lib/alpha_tab/musicxml_to_gp.js
   function :musicxml_to_gp, File.read("#{__dir__}/alpha_tab/musicxml_to_gp.js"), timeout: 120
 
   # Writes a score's notes and played bars in playback order (repeats expanded), timed in milliseconds at the score's own tempo,

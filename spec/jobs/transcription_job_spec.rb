@@ -35,7 +35,8 @@ RSpec.describe TranscriptionJob do
     expect(analysis.reload).to have_attributes(status: 'succeeded', error: nil,
                                                details: { 'model' => 'medium', 'notes' => 9, 'tempo' => 120 })
     expect(analysis.log.pluck('message'))
-      .to eq ["Transcribing the bass", "Converting the score", "Fingered for a 5-string bass"]
+      .to eq ["Transcribing the bass", "Converting the score", "Fingered for a 4-string bass",
+              "Moved 1 note out of the bass's reach by octaves"]
     song.reload
     expect(song.score.original_filename).to eq "Tabby - Practice Etude.gp"
     expect(AlphaTab.new.score_info(song.score.download.path)).to include('title' => "Practice Etude", 'artist' => "Tabby")
@@ -48,6 +49,15 @@ RSpec.describe TranscriptionJob do
     allow(MediaTools).to receive(:transcribe).and_raise(MediaTools::Error, "tabby-transcribe failed (exit 1):\nCUDA out of memory")
     perform_enqueued_jobs
     expect(analysis.reload).to have_attributes(status: 'failed', error: "tabby-transcribe failed (exit 1):\nCUDA out of memory")
+    expect(song.reload.score).to be_nil
+  end
+
+  it "fails the transcription when its score can't be converted" do
+    transcribe(bars: 4)
+    allow(AlphaTab).to receive(:new).and_return(instance_double(AlphaTab))
+    allow(AlphaTab.new).to receive(:musicxml_to_gp).and_raise(Nodo::JavaScriptError.new('message' => "Can't finger Bass"))
+    perform_enqueued_jobs
+    expect(analysis.reload).to have_attributes(status: 'failed', error: "Can't finger Bass")
     expect(song.reload.score).to be_nil
   end
 end

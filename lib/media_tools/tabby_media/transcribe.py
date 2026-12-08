@@ -8,8 +8,10 @@ recording).  Progress goes to stdout, one message per line (MuScriptor's own goe
 """
 
 import argparse
+import contextlib
 import json
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -24,7 +26,7 @@ BAR_OFFSET_MARKER = "muscriptor:bar_offset="
 
 
 def log(message: str) -> None:
-    print(message, flush=True)
+    print(message, file=sys.__stdout__, flush=True)
 
 
 def decode(audio: Path, wav: Path) -> None:
@@ -110,6 +112,12 @@ def main() -> None:
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--dtype", default="float32", choices=["bfloat16", "float32"])
     args = parser.parse_args()
+    # only progress messages go to stdout, not MuScriptor's own
+    with contextlib.redirect_stdout(sys.stderr):
+        transcribe(args)
+
+
+def transcribe(args: argparse.Namespace) -> None:
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="tabby-transcribe-") as tmp:

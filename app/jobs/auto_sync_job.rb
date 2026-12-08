@@ -10,7 +10,7 @@ class AutoSyncJob < SongProcessingJob
   queue_as :media
 
   # expected failures, recorded in the analysis rather than raised
-  discard_on MediaTools::Error, ActiveRecord::RecordInvalid
+  discard_on MediaTools::Error, Nodo::JavaScriptError, ActiveRecord::RecordInvalid
 
   def perform(_analysis)
     step :sync

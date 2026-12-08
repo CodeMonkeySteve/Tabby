@@ -113,6 +113,7 @@ class TranscriptionInspector < AlphaTab
       return {
         title: score.title, artist: score.artist, name: track.name, tuning: staff.tuning,
         notes: notes.map((note) => [note.string, note.fret, note.realValue]),
+        ties: notes.flatMap((note, i) => (note.tieDestination ? [[i, notes.indexOf(note.tieDestination)]] : [])),
       };
     }
   JS
@@ -141,16 +142,21 @@ RSpec.describe AlphaTab do
   end
 
   describe '#musicxml_to_gp' do
-    # The transcription with its first note (an open low B on MuseScore's 5-string bass) moved to a string and fret, with another
-    # note played with it
-    def convert(string, fret, chord_fret: nil)
-      xml = file_fixture('Transcribed Bass.musicxml').read
-              .sub(%r{<string>5</string>\s*<fret>0</fret>}, "<string>#{string}</string><fret>#{fret}</fret>")
-      if chord_fret
-        chord = "<note><chord/><pitch><step>C</step><octave>2</octave></pitch><duration>1</duration><voice>1</voice>" \
-                "<type>16th</type><notations><technical><string>#{string}</string><fret>#{chord_fret}</fret></technical>" \
-                "</notations></note>"
-        xml = xml.sub(%r{(<string>#{string}</string><fret>#{fret}</fret>.*?</note>)}m) { "#{it}#{chord}" }
+    # The transcription (with an F on the E string for its low B), its bars repeated a number of times, with its first notes moved
+    # to strings and frets (of MuseScore's 5-string bass), each with another note played with it on the same string, if a fret is
+    # given for it
+    def convert(*positions, chord_fret: nil, times: 1)
+      index = -1
+      xml = file_fixture('Transcribed Bass.musicxml').read.sub(%r{<string>5</string>\s*<fret>0</fret>}, '<string>4</string><fret>1</fret>')
+      xml = xml.sub(%r{(<measure .*</measure>)}m) { it * times }
+      xml = xml.gsub(%r{<string>\d+</string>\s*<fret>\d+</fret>.*?</note>}m) do |note|
+        string, fret = positions[index += 1]
+        next note unless string
+
+        chord = chord_fret && "<note><chord/><pitch><step>C</step><octave>2</octave></pitch><duration>1</duration>" \
+                              "<voice>1</voice><type>16th</type><notations><technical><string>#{string}</string>" \
+                              "<fret>#{chord_fret}</fret></technical></notations></note>"
+        "<string>#{string}</string><fret>#{fret}</fret></technical></notations></note>#{chord}"
       end
       Tempfile.create(%w[transcription .musicxml]) do |file|
         file.write(xml)
@@ -160,35 +166,72 @@ RSpec.describe AlphaTab do
       end
     end
 
-    it "converts a transcription's MusicXML into a Guitar Pro 7 score, fingering its bass on the fewest strings that reach it" do
-      result, bass = convert(4, 1) # F, on the E string
-      expect(result).to eq('bars' => 4, 'bassStrings' => [4], 'moved' => 0)
+    it "converts a transcription's MusicXML into a Guitar Pro 7 score, fingering its bass for a 4-string" do
+      result, bass = convert([4, 1]) # F, on the E string
+      expect(result).to eq('bars' => 4, 'bassStrings' => [4], 'moved' => 0, 'dropped' => 0)
       expect(bass).to include('title' => "Another One Bites the Dust", 'artist' => "Queen", 'name' => "Bass", 'tuning' => [43, 38, 33, 28])
       expect(bass['notes'].size).to eq 13
       expect(bass['notes'].first(3)).to eq [[1, 1, 29], [1, 4, 32], [1, 1, 29]]
       expect(bass['notes']).to all(satisfy { |string, fret, _| string.between?(1, 4) && fret.between?(0, 5) })
+    end
 
-      result, bass = convert(5, 0) # the low B
+    it "ties the notes MuseScore ties" do
+      xml = file_fixture('Transcribed Bass.musicxml').read
+      # MuseScore's ties of two notes of a pitch (the F's starting bar 3), written as both sound and notation
+      ties = { 3 => 'start', 4 => 'stop' }
+      index = -1
+      xml = xml.gsub(%r{<note[ >].*?</note>}m) do |note|
+        next note unless note.include?('<pitch>') && (type = ties[index += 1])
+
+        note.sub('<duration>', %(<tie type="#{type}"/><duration>)).sub('<technical>', %(<tied type="#{type}"/><technical>))
+      end
+      Tempfile.create(%w[transcription .musicxml]) do |file|
+        file.write(xml)
+        file.close
+        bass = TranscriptionInspector.new.bass(alpha_tab.musicxml_to_gp(file.path, "Tied", "")['gp'])
+        expect(bass['ties']).to eq [[3, 4]]
+        expect(bass['notes'][3]).to eq bass['notes'][4]
+      end
+    end
+
+    it "uses a 5 or 6-string for enough notes beyond a 4-string's reach, moving fewer by octaves into it" do
+      low_b = [5, 0]
+      result, bass = convert(low_b)
+      expect(result).to include('bassStrings' => [4], 'moved' => 1)
+      expect(bass['notes'].first).to eq [2, 2, 35]
+      result, bass = convert(*[low_b] * 4)
       expect(result).to include('bassStrings' => [5], 'moved' => 0)
       expect(bass).to include('tuning' => [43, 38, 33, 28, 23])
       expect(bass['notes'].first).to eq [1, 0, 23]
 
-      result, bass = convert(1, 25) # G#, beyond the G string's top fret
+      high_g_sharp = [1, 25] # beyond the G string's top fret
+      result, bass = convert(high_g_sharp)
+      expect(result).to include('bassStrings' => [4], 'moved' => 1)
+      expect(bass['notes'].first).to eq [4, 13, 56]
+      result, bass = convert(*[high_g_sharp] * 4)
       expect(result).to include('bassStrings' => [6], 'moved' => 0)
       expect(bass).to include('tuning' => [48, 43, 38, 33, 28, 23])
       expect(bass['notes'].first).to eq [6, 20, 68]
-    end
 
-    it "uses more strings when notes played together need them" do
-      result, bass = convert(4, 1, chord_fret: 2) # F and F#, both only on the E string of a 4-string
-      expect(result).to include('bassStrings' => [5], 'moved' => 0)
-      expect(bass['notes'].first(2).map(&:last)).to contain_exactly 29, 30
-    end
+      result, = convert(*[low_b] * 4, times: 8) # under 5% of the notes
+      expect(result).to include('bassStrings' => [4], 'moved' => 4)
 
-    it "moves notes out of a 6-string's reach by octaves" do
-      result, bass = convert(1, 30) # C#, beyond the C string's top fret
-      expect(result).to include('bassStrings' => [6], 'moved' => 1)
+      result, bass = convert(*[[1, 30]] * 4) # C#, beyond even the C string's top fret
+      expect(result).to include('bassStrings' => [6], 'moved' => 4)
       expect(bass['notes'].first.last).to eq 61
+    end
+
+    it "uses more strings for enough chords that need them, dropping the higher notes of fewer" do
+      f_and_f_sharp = [4, 1] # with F# (fret 2): both only on a 4-string's E string
+      result, bass = convert(f_and_f_sharp, chord_fret: 2)
+      expect(result).to include('bassStrings' => [4], 'dropped' => 1)
+      expect(bass['notes'].size).to eq 13
+      expect(bass['notes'].first.last).to eq 29
+      result, bass = convert(*[f_and_f_sharp] * 4, chord_fret: 2)
+      expect(result).to include('bassStrings' => [5], 'dropped' => 0)
+      expect(bass['notes'].size).to eq 17
+      result, = convert(*[f_and_f_sharp] * 4, chord_fret: 2, times: 8) # under 5% of the beats
+      expect(result).to include('bassStrings' => [4], 'dropped' => 4)
     end
   end
 

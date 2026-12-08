@@ -12,7 +12,7 @@ class TranscriptionJob < SongProcessingJob
   queue_as :media
 
   # expected failures, recorded in the analysis rather than raised
-  discard_on MediaTools::Error, ActiveRecord::RecordInvalid
+  discard_on MediaTools::Error, Nodo::JavaScriptError, ActiveRecord::RecordInvalid
 
   def perform(_analysis)
     step :transcribe
@@ -29,8 +29,9 @@ private
       log("Converting the score")
       score = AlphaTab.new.musicxml_to_gp(transcription.musicxml_path.to_s, song.title, song.artist)
       score['bassStrings'].each { log("Fingered for a #{it}-string bass") }
-      moved = score['moved']
+      moved, dropped = score.values_at('moved', 'dropped')
       log("Moved #{moved} #{'note'.pluralize(moved)} out of the bass's reach by octaves") if moved.positive?
+      log("Dropped #{dropped} #{'note'.pluralize(dropped)} from chords the bass can't play") if dropped.positive?
       score_path = Pathname(dir).join("#{[song.artist, song.title].compact_blank.join(' - ')}.gp".tr('/', '-'))
       score_path.binwrite(score['gp'].unpack1('m'))
 
