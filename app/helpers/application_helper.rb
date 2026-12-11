@@ -44,6 +44,13 @@ module ApplicationHelper
     end
   end
 
+  # A transcription's transposition choices, e.g. ["-1 semitone", -1] or ["None", 0]
+  def transposition_options
+    TranscriptionJob::TRANSPOSITIONS.map do |semitones|
+      [semitones.zero? ? "None" : "#{format('%+d', semitones)} #{'semitone'.pluralize(semitones.abs)}", semitones]
+    end
+  end
+
   # e.g. "Today", "Yesterday", "3 days ago", or "Jun 4" for dates over a week ago
   def relative_date(date, today: Date.current)
     case (today - date).to_i

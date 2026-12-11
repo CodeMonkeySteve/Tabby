@@ -38,5 +38,14 @@
           = button_to retry_analysis_song_path(@song, tool: analysis.tool), class: 'btn btn-sm btn-primary' do
             %i.bi.bi-arrow-clockwise
             Retry
+        - if analysis.transcription? && analysis.succeeded? && @song.audio
+          = form_with url: retry_analysis_song_path(@song, tool: analysis.tool), class: 'transpose-form d-flex gap-2 align-items-center my-2',
+            data: { turbo_confirm: "Replace the score of #{@song.title} with a new transcription?" } do |form|
+            = form.label :transpose, "Transpose", class: 'small'
+            = form.select :transpose, transposition_options, { selected: analysis.settings['transpose'] || 0 },
+              class: 'form-select form-select-sm w-auto'
+            = form.button type: 'submit', class: 'btn btn-sm btn-outline-secondary' do
+              %i.bi.bi-arrow-repeat
+              Transcribe Again
         - if analysis.log.any?
           = render 'songs/analysis_log', messages: analysis.log.pluck('message')

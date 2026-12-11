@@ -13,10 +13,10 @@ module MediaTools
   # A transcription's files: the quantized MIDI, the engraved MusicXML, and its result (tempo, meter, sync points...)
   Transcription = Data.define(:midi_path, :musicxml_path, :result)
 
-  # Transcribes a recording's bass into out_dir (see lib/media_tools/tabby_media/transcribe.py), yielding its progress messages.
-  # Raises MediaTools::Error if it fails.
-  def self.transcribe(audio_path, out_dir, model:, dtype:, &)
-    run('tabby-transcribe', audio_path.to_s, out_dir.to_s, '--model', model, '--dtype', dtype, &)
+  # Transcribes a recording's bass into out_dir, its notes moved by transpose semitones (see
+  # lib/media_tools/tabby_media/transcribe.py), yielding its progress messages.  Raises MediaTools::Error if it fails.
+  def self.transcribe(audio_path, out_dir, model:, dtype:, transpose: 0, &)
+    run('tabby-transcribe', audio_path.to_s, out_dir.to_s, '--model', model, '--dtype', dtype, '--transpose', transpose.to_s, &)
     out_dir = Pathname(out_dir)
     Transcription.new(midi_path: out_dir.join('score.mid'), musicxml_path: out_dir.join('score.musicxml'),
                       result: JSON.parse(out_dir.join('result.json').read))

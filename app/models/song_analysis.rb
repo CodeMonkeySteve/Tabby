@@ -16,8 +16,8 @@ class SongAnalysis < ApplicationRecord
   # The SongProcessingJob subclass that runs the tool, e.g. SongsterrImportJob
   def job_class = "#{tool.to_s.camelize}Job".constantize
 
-  # Runs the tool again with the same settings
-  def retry! = job_class.start(song, **settings.symbolize_keys)
+  # Runs the tool again with the same settings, but for the changes
+  def retry!(**changes) = job_class.start(song, **settings.symbolize_keys, **changes)
 
   # Clears the last run's progress and results, for a new run with the settings
   def restart!(settings = {})

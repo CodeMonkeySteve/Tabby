@@ -143,10 +143,10 @@ class SongsController < ApplicationController
     redirect_to @song, status: :see_other
   end
 
-  # Runs a tool again on the song, e.g. after it failed
+  # Runs a tool again on the song, e.g. after it failed, or a transcription transposed
   def retry_analysis
     tool = params.expect(:tool).presence_in(Enum::SongAnalysisTool.values) or raise ActiveRecord::RecordNotFound
-    @song.analyses.find_by!(tool:).retry!
+    @song.analyses.find_by!(tool:).retry!(**analysis_changes(tool))
     redirect_to @song, status: :see_other
   end
 
@@ -196,6 +196,13 @@ private
     elsif @song.audio && @song.sync_points.blank?
       AutoSyncJob.start(@song)
     end
+  end
+
+  def analysis_changes(tool)
+    transpose = tool == 'transcription' && params[:transpose].presence or return {}
+    { transpose: Integer(transpose, 10).clamp(TranscriptionJob::TRANSPOSITIONS) }
+  rescue ArgumentError
+    raise ActionController::BadRequest, "Invalid transposition"
   end
 
   def song_params

@@ -4,9 +4,11 @@ require 'alpha_tab'
 require 'media_tools'
 
 # Transcribes the bass of a song's audio into its score, for a 4, 5 or 6-string bass, with sync points for the audio (see
-# MediaTools.transcribe), on the media worker's GPU.  The settings choose MuScriptor's model size and precision.
+# MediaTools.transcribe), on the media worker's GPU.  The settings choose MuScriptor's model size and precision, and how many
+# semitones to transpose the notes by (for a recording tuned between semitones, heard a semitone off).
 class TranscriptionJob < SongProcessingJob
-  DEFAULT_SETTINGS = { model: 'medium', dtype: 'float32' }.freeze
+  DEFAULT_SETTINGS = { model: 'medium', dtype: 'float32', transpose: 0 }.freeze
+  TRANSPOSITIONS = -2..2
 
   self.tool = :transcription
   queue_as :media

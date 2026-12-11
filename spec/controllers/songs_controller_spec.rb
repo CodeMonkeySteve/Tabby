@@ -413,6 +413,38 @@ RSpec.describe SongsController do
     end
   end
 
+  describe "a transcribed song" do
+    include ActiveJob::TestHelper
+
+    let(:song) { create(:song, :with_audio) }
+    let!(:analysis) { TranscriptionJob.start(song).tap { it.update!(status: :succeeded) } }
+
+    it "transcribes it again, transposed" do
+      get :show, params: { id: song }
+      form = response.parsed_body.at_css(".analysis form.transpose-form[action='#{retry_analysis_song_path(song, tool: 'transcription')}']")
+      expect(form.css('select[name=transpose] option').map { [it.text, it['value']] })
+        .to eq [["-2 semitones", '-2'], ["-1 semitone", '-1'], ["None", '0'], ["+1 semitone", '1'], ["+2 semitones", '2']]
+      expect(form.at_css('option[selected]')['value']).to eq '0'
+
+      expect { post :retry_analysis, params: { id: song, tool: 'transcription', transpose: '-1' } }
+        .to have_enqueued_job(TranscriptionJob).with(analysis)
+      expect(response).to redirect_to song_path(song)
+      expect(analysis.reload).to have_attributes(status: 'queued', settings: { 'transpose' => -1 })
+
+      analysis.update!(status: :succeeded)
+      get :show, params: { id: song }
+      expect(response.parsed_body.at_css('.transpose-form option[selected]')['value']).to eq '-1'
+
+      post :retry_analysis, params: { id: song, tool: 'transcription', transpose: '9' }
+      expect(analysis.reload.settings).to eq('transpose' => 2)
+    end
+
+    it "rejects a transposition that isn't a number" do
+      expect { post :retry_analysis, params: { id: song, tool: 'transcription', transpose: 'up' } }
+        .to raise_error ActionController::BadRequest
+    end
+  end
+
   describe "a song without a score" do
     include ActiveJob::TestHelper
 
@@ -440,7 +472,7 @@ RSpec.describe SongsController do
     end
 
     it "runs a tool again with the same settings" do
-      expect { post :retry_analysis, params: { id: song, tool: 'songsterr_import' } }
+      expect { post :retry_analysis, params: { id: song, tool: 'songsterr_import', transpose: '1' } }
         .to have_enqueued_job(SongsterrImportJob).with(analysis)
       expect(response).to redirect_to song_path(song)
       expect(analysis.reload).to have_attributes(status: 'queued', settings: { 'song_id' => 1001 }, error: nil, log: [])

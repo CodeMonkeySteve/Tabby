@@ -12,10 +12,10 @@ RSpec.describe TranscriptionJob do
      { 'barIndex' => 1, 'barOccurence' => 0, 'barPosition' => 0, 'millisecondOffset' => 1750 }]
   end
 
-  def transcribe(bars:)
-    allow(MediaTools).to receive(:transcribe) do |audio_path, out_dir, model:, dtype:, &log|
+  def transcribe(bars:, semitones: 0)
+    allow(MediaTools).to receive(:transcribe) do |audio_path, out_dir, model:, dtype:, transpose:, &log|
       expect(File.binread(audio_path)).to eq file_fixture('empty.mp3').binread
-      expect([model, dtype]).to eq %w[medium float32]
+      expect([model, dtype, transpose]).to eq ['medium', 'float32', semitones]
       log.("Transcribing the bass")
       musicxml_path = Pathname(out_dir).join('score.musicxml')
       FileUtils.cp(file_fixture('Transcribed Bass.musicxml'), musicxml_path)
@@ -43,6 +43,15 @@ RSpec.describe TranscriptionJob do
     expect(song).to have_attributes(tempo: 120, track_types: %w[bass])
     expect(song.sync_points.first(2)).to eq sync_points
     expect(song.sync_points.size).to eq bars # without the MIDI's closing bar line
+  end
+
+  it "transposes the transcription by its setting" do
+    analysis.update!(status: :succeeded)
+    clear_enqueued_jobs
+    described_class.start(song, transpose: -1)
+    transcribe(bars: 4, semitones: -1)
+    perform_enqueued_jobs
+    expect(analysis.reload).to have_attributes(status: 'succeeded', settings: { 'transpose' => -1 })
   end
 
   it "fails the transcription when the tool fails" do
