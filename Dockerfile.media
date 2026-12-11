@@ -39,8 +39,9 @@ COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /usr/local/bin/uv
 USER 1000:1000
 
 # The Python environment (lib/media_tools/.venv, which MediaTools runs), with a Python uv installs, and the models it would
-# otherwise download when first run: Beat This!'s checkpoint, and the MuScriptor models' weights, which are gated on Hugging Face,
-# so the build needs a token (as a secret, which isn't kept in the image)
+# otherwise download when first run: Beat This!'s checkpoint, Demucs's (for the bass stem), and the MuScriptor models' weights,
+# which are gated on Hugging Face, so the build needs a token (as a secret, which isn't kept in the image).  Tabby's own bass
+# model (lib/media_tools/models/bassnet.pt) comes with the Tabby image.
 ARG MUSCRIPTOR_MODELS=medium
 ENV UV_PYTHON_INSTALL_DIR=/app/lib/media_tools/.python \
     UV_COMPILE_BYTECODE=1 \
@@ -50,7 +51,9 @@ ENV UV_PYTHON_INSTALL_DIR=/app/lib/media_tools/.python \
 WORKDIR /app/lib/media_tools
 RUN uv sync --frozen --no-cache && \
     .venv/bin/tabby-transcribe --help > /dev/null && \
-    .venv/bin/python -c 'from beat_this.inference import load_model; load_model("final0")'
+    .venv/bin/python -c 'from beat_this.inference import load_model; load_model("final0")' && \
+    .venv/bin/python -m tabby_media.bass_stem && \
+    test -s models/bassnet.pt
 RUN --mount=type=secret,id=hf_token,uid=1000 \
     for model in $MUSCRIPTOR_MODELS; do \
       HF_TOKEN="$(cat /run/secrets/hf_token)" .venv/bin/hf download "MuScriptor/muscriptor-$model" model.safetensors config.json; \

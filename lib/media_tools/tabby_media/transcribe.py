@@ -2,13 +2,16 @@
 
     tabby-transcribe AUDIO OUT_DIR [--model medium] [--dtype float32] [--device cuda] [--transpose SEMITONES]
 
-Writes OUT_DIR/score.mid (the quantized transcription), OUT_DIR/score.musicxml (engraved by MuseScore, as tab), and
-OUT_DIR/result.json: the score's tempo and meter, and its sync points (AlphaTab flat sync points: each bar's start in the
-recording).  Progress goes to stdout, one message per line (MuScriptor's own goes to stderr).
+The notes are Tabby's bass model's (see bass_model.py), on its Demucs bass stem, voted on by MuScriptor's transcription of the
+bass (of every instrument's); the grid is Beat This!'s beats (see beat_grid.py).  Writes OUT_DIR/score.mid (the quantized
+notes, with a tempo for each beat), OUT_DIR/score.musicxml (engraved by MuseScore, as tab), and OUT_DIR/result.json: the score's
+tempo and meter, and its sync points (AlphaTab flat sync points: each bar's start in the recording).  Progress goes to stdout,
+one message per line (the tools' own goes to stderr).
 """
 
 import argparse
 import contextlib
+import io
 import json
 import statistics
 import subprocess
@@ -17,10 +20,14 @@ import tempfile
 from pathlib import Path
 
 import mido
+import numpy as np
 import torch
+from beat_this.inference import File2Beats
 from muscriptor import TranscriptionModel, transcription_model
 from muscriptor.utils import sheets
 from muscriptor.utils.midi import ExportOptions
+
+from tabby_media import bass_model, bass_stem, beat_grid
 
 SAMPLE_RATE = 44100
 BAR_OFFSET_MARKER = "muscriptor:bar_offset="
@@ -33,10 +40,10 @@ def log(message: str) -> None:
     print(message, file=sys.__stdout__, flush=True)
 
 
-def decode(audio: Path, wav: Path) -> None:
-    """libsndfile, which MuScriptor reads audio with, can't read AAC (e.g. .m4a) or Opus"""
+def decode(audio: Path, wav: Path, channels: int) -> None:
+    """libsndfile, which MuScriptor, Demucs and Beat This! read audio with, can't read AAC (e.g. .m4a) or Opus"""
     subprocess.run(
-        ["ffmpeg", "-loglevel", "error", "-y", "-i", str(audio), "-ac", "1", "-ar", str(SAMPLE_RATE), str(wav)],
+        ["ffmpeg", "-loglevel", "error", "-y", "-i", str(audio), "-ac", str(channels), "-ar", str(SAMPLE_RATE), str(wav)],
         check=True,
     )
 
@@ -71,12 +78,6 @@ def has_notes(track: mido.MidiTrack) -> bool:
 def is_bass(track: mido.MidiTrack) -> bool:
     """General MIDI's basses are programs 32-39"""
     return any(message.type == "program_change" and 32 <= message.program <= 39 for message in track)
-
-
-def transpose(track: mido.MidiTrack, semitones: int) -> None:
-    for message in track:
-        if message.type in ("note_on", "note_off"):
-            message.note += semitones
 
 
 def drop_unlikely_notes(tracks: list[mido.MidiTrack]) -> int:
@@ -115,39 +116,75 @@ def drop_unlikely_notes(tracks: list[mido.MidiTrack]) -> int:
     return len(dropped)
 
 
-def sync_points(midi: mido.MidiFile) -> list[dict]:
-    """Each bar's start in the recording: its time in the MIDI (following its tempo map), less the offset that puts the
-    MIDI's bar lines on the recording's downbeats"""
-    bar_offset = 0.0
-    beats_per_bar = 4
-    tempos = []  # (tick, microseconds per beat)
-    tick = 0
-    for message in mido.merge_tracks(midi.tracks):
-        tick += message.time
+def notes_in_seconds(midi: mido.MidiFile) -> list[bass_model.Note]:
+    """The MIDI's notes in the recording's seconds: their times (following its tempo map) less the offset that puts its bar
+    lines on the recording's downbeats"""
+    offset, time, sounding, notes = 0.0, 0.0, {}, []
+    for message in midi:  # a MidiFile's messages come with their time in seconds
+        time += message.time
         if message.type == "marker" and message.text.startswith(BAR_OFFSET_MARKER):
-            bar_offset = float(message.text.removeprefix(BAR_OFFSET_MARKER))
-        elif message.type == "time_signature" and tick == 0:
-            beats_per_bar = message.numerator * 4 // message.denominator
-        elif message.type == "set_tempo":
-            tempos.append((tick, message.tempo))
-    end_tick = tick
-    tempos = tempos or [(0, 500000)]
+            offset = float(message.text.removeprefix(BAR_OFFSET_MARKER))
+        elif message.type == "note_on" and message.velocity > 0:
+            sounding[(message.channel, message.note)] = time
+        elif message.type in ("note_on", "note_off") and (message.channel, message.note) in sounding:
+            notes.append((sounding.pop((message.channel, message.note)), time, message.note))
+    return [bass_model.Note(start - offset, end - offset, note) for start, end, note in sorted(notes)]
 
-    def seconds_at(target: int) -> float:
-        seconds, last_tick, tempo = 0.0, 0, tempos[0][1]
-        for change_tick, change_tempo in tempos:
-            if change_tick > target:
-                break
-            seconds += mido.tick2second(change_tick - last_tick, midi.ticks_per_beat, tempo)
-            last_tick, tempo = change_tick, change_tempo
-        return seconds + mido.tick2second(target - last_tick, midi.ticks_per_beat, tempo)
 
-    bar_ticks = beats_per_bar * midi.ticks_per_beat
-    return [
-        {"barIndex": bar, "barOccurence": 0, "barPosition": 0,
-         "millisecondOffset": round((seconds_at(bar * bar_ticks) - bar_offset) * 1000)}
-        for bar in range(end_tick // bar_ticks + 1)
-    ]
+def muscriptor_bass(wav: Path, args: argparse.Namespace) -> list[bass_model.Note]:
+    """MuScriptor's bass notes, which vote on the bass model's"""
+    log(f"Loading the MuScriptor {args.model} model on {args.device}")
+    model = load_model(args.model, args.device, getattr(torch, args.dtype))
+    # every instrument, as restricting it to the bass lets other instruments' notes into the bass
+    log("Transcribing every instrument with MuScriptor")
+    midi_bytes, _grid = model.transcribe_and_postprocess(audio=wav, detect_tempo="best-effort",
+                                                         export=ExportOptions(quantize=True))
+    midi = mido.MidiFile(file=io.BytesIO(midi_bytes))
+    midi.tracks = [track for track in midi.tracks if not has_notes(track) or is_bass(track)]
+    dropped = drop_unlikely_notes(midi.tracks)
+    notes = notes_in_seconds(midi)
+    log(f"MuScriptor heard {len(notes)} bass notes" + (f" (and {dropped} likely from other instruments)" if dropped else ""))
+    return notes
+
+
+def beat_periods(bars: list[beat_grid.Bar]) -> list[float]:
+    """Each beat's length in seconds (the last as long as the one before it)"""
+    times = [beat for bar in bars for beat in bar.beats]
+    periods = list(np.diff(times))
+    return periods + [periods[-1] if periods else 0.5]
+
+
+def write_midi(bars: list[beat_grid.Bar], notes: list[beat_grid.QuantizedNote], path: Path) -> None:
+    """The notes on a bass track, with each beat's tempo and each change of meter"""
+    midi = mido.MidiFile(ticks_per_beat=beat_grid.BEAT_TICKS)
+    events = []  # (tick, order, message): note ends before starts at the same tick
+    tick, meter, periods = 0, None, iter(beat_periods(bars))
+    for bar in bars:
+        if (len(bar.beats), bar.denominator) != meter:
+            meter = (len(bar.beats), bar.denominator)
+            events.append((tick, 0, mido.MetaMessage("time_signature", numerator=meter[0], denominator=meter[1])))
+        for _beat in bar.beats:
+            quarter = next(periods) * beat_grid.BEAT_TICKS / bar.beat_ticks
+            events.append((tick, 0, mido.MetaMessage("set_tempo", tempo=round(quarter * 1_000_000))))
+            tick += bar.beat_ticks
+    conductor = mido.MidiTrack()
+    bass = mido.MidiTrack([mido.MetaMessage("track_name", name="Bass"), mido.Message("program_change", program=33)])
+    note_events = [event for note in notes for event in ((note.start, 2, mido.Message("note_on", note=note.pitch, velocity=96)),
+                                                        (note.end, 1, mido.Message("note_off", note=note.pitch)))]
+    for track, track_events in ((conductor, events), (bass, note_events)):
+        last = 0
+        for event_tick, _order, message in sorted(track_events, key=lambda event: event[:2]):
+            track.append(message.copy(time=event_tick - last))
+            last = event_tick
+    midi.tracks = [conductor, bass]
+    midi.save(path)
+
+
+def sync_points(bars: list[beat_grid.Bar]) -> list[dict]:
+    """Each bar's start in the recording, and the last bar's end"""
+    starts = [bar.start for bar in bars] + [bars[-1].beats[-1] + beat_periods(bars)[-1]]
+    return [{"barIndex": index, "barOccurence": 0, "barPosition": 0, "millisecondOffset": round(start * 1000)}
+            for index, start in enumerate(starts)]
 
 
 def main() -> None:
@@ -170,42 +207,45 @@ def transcribe(args: argparse.Namespace) -> None:
 
     with tempfile.TemporaryDirectory(prefix="tabby-transcribe-") as tmp:
         log("Decoding audio")
-        wav = Path(tmp, "audio.wav")
-        decode(args.audio, wav)
+        mono, stereo = Path(tmp, "mono.wav"), Path(tmp, "stereo.wav")
+        decode(args.audio, mono, channels=1)
+        decode(args.audio, stereo, channels=2)
 
-        log(f"Loading the {args.model} model on {args.device}")
-        model = load_model(args.model, args.device, getattr(torch, args.dtype))
+        muscriptor_notes = muscriptor_bass(mono, args)
+        torch.cuda.empty_cache()
 
-        # every instrument, as restricting it to the bass lets other instruments' notes into the bass
-        log("Transcribing the bass")
-        midi_bytes, grid = model.transcribe_and_postprocess(audio=wav, detect_tempo="best-effort", export=ExportOptions(quantize=True))
+        log("Separating the bass")
+        stem = bass_stem.separate(stereo, Path(tmp))
+        log("Transcribing the bass with the bass model")
+        notes, voted = bass_model.transcribe(stem, muscriptor_notes, args.device)
+        log(f"Transcribed {len(notes)} notes, {voted} of them kept by MuScriptor's vote")
+        if not notes:
+            sys.exit("No bass notes heard")
 
-    midi_path = args.out_dir / "score.mid"
-    midi_path.write_bytes(midi_bytes)
-    midi = mido.MidiFile(midi_path)
-    midi.tracks = [track for track in midi.tracks if not has_notes(track) or is_bass(track)]
-    notes = sum(1 for message in mido.merge_tracks(midi.tracks) if message.type == "note_on" and message.velocity > 0)
-    log(f"Transcribed {notes} notes" + (f" at {grid.bpm:.0f} BPM" if grid else ", without finding the beat"))
-    if dropped := drop_unlikely_notes(midi.tracks):
-        notes -= dropped
-        log(f"Dropped {dropped} {'note' if dropped == 1 else 'notes'} likely from other instruments")
+        log("Finding the beat")
+        beats, downbeats = File2Beats(checkpoint_path="final0", device=args.device, dbn=False)(str(stereo))
+
+    bars, quantized, _start = beat_grid.quantize(notes, beats, downbeats)
+    for note in quantized:
+        note.pitch += args.transpose
     if args.transpose:
-        for track in midi.tracks:
-            transpose(track, args.transpose)
         log(f"Transposed by {args.transpose:+d} {'semitone' if abs(args.transpose) == 1 else 'semitones'}")
-    midi.save(midi_path)
+    midi_path = args.out_dir / "score.mid"
+    write_midi(bars, quantized, midi_path)
 
     log("Engraving the score")
-    engrave(midi_path, args.out_dir / "score.musicxml", quantized=bool(grid and grid.beat_subdivision))
+    engrave(midi_path, args.out_dir / "score.musicxml", quantized=True)
 
+    quarters = np.array(beat_periods(bars)) * beat_grid.BEAT_TICKS / bars[0].beat_ticks
     result = {
         "model": args.model,
         "transpose": args.transpose,
-        "notes": notes,
-        "tempo": round(grid.bpm) if grid else None,
-        "beatsPerBar": grid.beats_per_bar if grid else None,
-        "steadyTempo": grid.steady if grid else None,
-        "syncPoints": sync_points(midi) if grid else [],
+        "notes": len(quantized),
+        "votedNotes": voted,
+        "muscriptorNotes": len(muscriptor_notes),
+        "tempo": round(60 / float(np.median(quarters))),
+        "beatsPerBar": statistics.mode(len(bar.beats) for bar in bars),
+        "syncPoints": sync_points(bars),
     }
     (args.out_dir / "result.json").write_text(json.dumps(result))
 

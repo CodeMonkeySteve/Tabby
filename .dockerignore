@@ -35,6 +35,7 @@
 /lib/alpha_tab/node_modules/
 /lib/media_tools/.venv/
 /lib/media_tools/**/__pycache__/
+/lib/media_tools/.separator/
 /app/assets/builds/*
 !/app/assets/builds/.keep
 /public/assets

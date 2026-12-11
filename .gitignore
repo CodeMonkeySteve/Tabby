@@ -37,6 +37,7 @@
 lib/alpha_tab/node_modules/
 /lib/media_tools/.venv/
 /lib/media_tools/**/__pycache__/
+/lib/media_tools/.separator/
 
 # Ignore key files for decrypting credentials and more.
 /config/credentials/*.key
