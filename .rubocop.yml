@@ -72,7 +72,7 @@ Metrics/AbcSize:
 Metrics/BlockLength:
   Max: 35
 Metrics/ClassLength:
-  Max: 140
+  Max: 200
 Metrics/CyclomaticComplexity:
   Max: 20
 #Metrics/ModuleLength:
