@@ -12,6 +12,9 @@ module Build
   IMAGE = 'tabby'
   DEPLOY_HOST = 'whale'
   DEPLOY_COMMAND = './web-apps/Tabby/run'
+  MEDIA_IMAGE = "#{IMAGE}-media"
+  #MEDIA_DEPLOY_HOST = 'whale'
+  #MEDIA_DEPLOY_COMMAND = './web-apps/Tabby/run'
 
   # Short version tag (the first 8 characters of the commit SHA) for a git commit, branch, or tag
   def version_tag(commit)
@@ -38,8 +41,20 @@ task :build, [:commit] => :environment do |_task, args|
   puts "Building #{commit} (#{tag}) using #{jobs} cores ..."
   Dir.mktmpdir("#{Build::IMAGE}-build-") do |dir|
     sh "git archive #{commit.shellescape} | tar -x -C #{dir.shellescape}"
-    sh(*Build.docker, 'build', '-t', "#{Build::IMAGE}:#{tag}",
-       '--build-arg', "GIT_VERSION=#{tag}", '--build-arg', "JOBS=#{jobs}", dir)
+    sh(
+      *Build.docker, 'build',
+      '-t', "#{Build::IMAGE}:#{tag}",
+      '--build-arg', "GIT_VERSION=#{tag}",
+      '--build-arg', "JOBS=#{jobs}",
+      '-f', "#{dir}/Dockerfile"
+    )
+    sh(
+      *Build.docker, 'build',
+      '-t', "#{Build::MEDIA_IMAGE}:#{tag}",
+      '--build-arg', "TABBY_IMAGE=#{Build::IMAGE}:#{tag}",
+      '--build-arg', "--secret id=hf_token,src=#{ENV['HOME']}/.cache/huggingface/token",
+      '-f', "#{dir}/Dockerfile.media"
+    )
   end
 end
 
@@ -48,9 +63,12 @@ task :push, [:commit] => :build do |_task, args|
   commit = args[:commit] || 'main'
   local = "#{Build::IMAGE}:#{Build.version_tag(commit)}"
   remote = "#{Build::REGISTRY}/#{local}"
+  local_media = "#{Build::MEDIA_IMAGE}:#{Build.version_tag(commit)}"
+  remote_media = "#{Build::REGISTRY}/#{local_media}"
 
   if Build.podman?
     sh 'podman', 'push', local, remote
+    sh 'podman', 'push', local_media, remote_media
   else
     sh 'sudo', 'docker', 'tag', local, remote
     sh 'sudo', 'docker', 'push', remote
@@ -64,4 +82,5 @@ task :deploy, [:commit] => :push do |_task, args|
 
   puts "Deploying #{commit} (#{tag}) to production ..."
   sh 'ssh', Build::DEPLOY_HOST, Build::DEPLOY_COMMAND, tag
+  sh 'ssh', Build::MEDIA_DEPLOY_HOST, Build::MEDIA_DEPLOY_COMMAND, tag
 end
