@@ -21,7 +21,6 @@ podman run \
   --log-driver k8s-file \
   --log-opt max-size=10m \
   -e RAILS_MASTER_KEY=$(cat "$SCRIPT_DIR/production.key") \
-  --dns 8.8.8.8 --dns 8.8.4.4 \
   -p $PORT:8080 \
   $OPTS \
   docker.finagle.org/$SERVICE:$VERSION_TAG

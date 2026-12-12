@@ -1,5 +1,6 @@
+<% require Rails.root.join('lib/database_url').to_s %>
 default: &default
-  url:  <%= ENV['POSTGRESQL_URL'].presence || Kreds.fetch!(:postgresql, :url) %>
+  url:  <%= DatabaseUrl.from_env %>
   pool: <%= ENV['RAILS_MAX_THREADS'] || Kreds.fetch!(:postgresql, :pool) { 5 } %>
   encoding: unicode
   timeout: 5000

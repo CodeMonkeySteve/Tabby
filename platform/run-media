@@ -6,7 +6,13 @@ if (( $# > 1 )); then
 fi
 
 SERVICE=tabby-media
-OPTS="-v /library/Tabby:/app/storage -v /mnt/media/video-tab-out:/app/import --userns keep-id:uid=1000,gid=1000 --group-add keep-groups"
+OPTS="\
+  -v /library/Tabby:/app/storage \
+  -v /mnt/media/video-tab-out:/app/import \
+  --userns keep-id:uid=1000,gid=1000 \
+  --group-add keep-groups \
+  -e POSTGRESQL_HOST=whale.lan \
+"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VERSION_TAG=$1
@@ -20,6 +26,5 @@ podman run \
   --log-driver k8s-file \
   --log-opt max-size=10m \
   -e RAILS_MASTER_KEY=$(cat "$SCRIPT_DIR/production.key") \
-  --dns 8.8.8.8 --dns 8.8.4.4 \
   $OPTS \
   docker.finagle.org/$SERVICE:$VERSION_TAG

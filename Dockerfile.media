@@ -6,7 +6,7 @@
 # first, then this one with a Hugging Face token that can read the gated MuScriptor models:
 #   podman build -t tabby .
 #   podman build -f Dockerfile.media --secret id=hf_token,src=$HOME/.cache/huggingface/token -t tabby-media .
-#   podman run -d --device nvidia.com/gpu=all -e RAILS_MASTER_KEY=... -e DATABASE_URL=... --name tabby-media tabby-media
+#   podman run -d --device nvidia.com/gpu=all -e RAILS_MASTER_KEY=... -e POSTGRESQL_HOST=... --name tabby-media tabby-media
 # It shares the main app's database and file storage (storage/files), so mount the same storage volume.
 
 ARG TABBY_IMAGE=tabby
