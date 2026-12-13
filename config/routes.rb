@@ -21,8 +21,8 @@ Rails.application.routes.draw do
 
   resources 'songs', path: '/s' do
     collection do
-      get 'songsterr_search' => 'songs#songsterr_search'
-      post 'songsterr_import' => 'songs#songsterr_import'
+      get 'songsterr' => 'songs#songsterr'
+      post 'songsterr' => 'songs#songsterr_import'
     end
 
     member do

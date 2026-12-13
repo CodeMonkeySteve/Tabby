@@ -21,9 +21,6 @@ RSpec.describe SongsController do
       expect(response).to be_successful
       expect(titles).to eq ["Schism"]
       expect(response.body).to include 'value="tool"'
-      # Enter submits with the form's first button, which searches Songsterr instead
-      submit = response.parsed_body.at_css('form[role=search] [type=submit]')
-      expect(submit['formaction']).to eq songsterr_search_songs_path
     end
 
     it "renders just the page for the search box's Turbo Frame updates" do
@@ -74,137 +71,69 @@ RSpec.describe SongsController do
       expect(response.body).to include "No songs match"
     end
 
-    it "offers a Songsterr search for any search, with or without local results" do
-      get :index, params: { q: 'nothing' }
+    it "offers a Songsterr search, on Songsterr, when nothing matches" do
+      get :index, params: { q: 'nothing here' }
       button = response.parsed_body.at_css('a.songsterr-search')
-      expect(button['href']).to eq '/s/songsterr_search?q=nothing'
-      expect(button['data-turbo-frame']).to eq 'songs'
+      expect(button.attributes.transform_values(&:value))
+        .to include('href' => 'https://www.songsterr.com/?pattern=nothing+here', 'target' => '_blank')
+      expect(response.parsed_body.at_css("a[href='#{songsterr_songs_path}']")).to be_present
 
       get :index, params: { q: 'tool' }
       expect(titles).to be_present
-      expect(response.parsed_body.at_css('a.songsterr-search')['href']).to eq '/s/songsterr_search?q=tool'
+      expect(response.body).not_to include 'songsterr-search'
       get :index
       expect(response.body).not_to include 'songsterr-search'
     end
   end
 
-  describe "#songsterr_search" do
-    let(:results) do
-      JSON.parse(file_fixture('songsterr/search.json').read).reject { it['isJunk'] }.map do |result|
-        Songsterr::Result.new(song_id: result['songId'], artist: result['artist'], title: result['title'], tracks: result['tracks'])
-      end
-    end
-
-    it "shows Songsterr matches as cards, linking already-imported songs" do
-      imported = create(:song, title: "Practice Etude", artist: "Study Group", songsterr_song: build(:songsterr_song, id: 1002, song: nil))
-      user.update!(instrument_types: %w[guitar bass])
-      allow(Songsterr::Search).to receive(:call).with("practice etude").and_return(results)
-      get :songsterr_search, params: { q: "practice etude" }
-
-      doc = response.parsed_body
-      cards = doc.css('turbo-frame .songsterr.card')
-      expect(cards.map { it.at_css('.card-title').text }).to eq ["Practice Etude", "Practice Etude"]
-      expect(cards.first.css('.badge.text-bg-secondary').map(&:text)).to eq %w[drums bass guitar keys vocals]
-
-      etude = doc.at_css('turbo-frame#songsterr_1001')
-      expect(etude.at_css('a[target=_blank][rel=noopener]')['href'])
-        .to eq 'https://www.songsterr.com/a/wsa/tabby-practice-etude-tab-s1001t1' # the user's main instrument, guitar
-      expect(etude.at_css('form[action="/s/songsterr_import"] button').text).to include "Import"
-      expect(etude.at_css('input[name=song_id]')['value']).to eq '1001'
-      expect(etude.css('input[name="track_types[]"]').pluck('value')).to eq %w[vocals guitar bass keys drums]
-
-      study_group = doc.at_css('turbo-frame#songsterr_1002')
-      expect(study_group.at_css('form[action="/s/songsterr_import"]')).to be_nil
-      expect(study_group.at_css("a[href='#{player_path(imported)}']")).to be_present
-      expect(study_group.at_css(".dropdown-menu form[action='#{playlist_song_path(imported)}']")).to be_present
-    end
-
-    it "links Songsterr imports by title and artist, since importing would replace them, but not other songs" do
-      imported = create(:song, title: "PRACTICE ETUDE", artist: "tabby", source: :songsterr)
-      create(:song, title: "Practice Etude", artist: "Study Group", source: :video_tab)
-      allow(Songsterr::Search).to receive(:call).and_return(results)
-      get :songsterr_search, params: { q: "practice etude" }
-
-      etude = response.parsed_body.at_css('turbo-frame#songsterr_1001')
-      expect(etude.at_css('form[action="/s/songsterr_import"]')).to be_nil
-      expect(etude.at_css("a[href='#{player_path(imported)}']")).to be_present
-      expect(response.parsed_body.at_css('turbo-frame#songsterr_1002 form[action="/s/songsterr_import"]')).to be_present
-    end
-
-    it "shows imports' progress and failures, refreshing the page as they progress" do
-      importing = SongsterrImportJob.start(Song.new(source: :songsterr, title: "Practice Etude", artist: "Tabby"))
-      importing.log!("Downloading 3 tracks")
-      failed = SongsterrImportJob.start(Song.new(source: :songsterr, title: "Practice Etude", artist: "Study Group"))
-      failed.update!(status: :failed, error: "No usable recording video")
-      allow(Songsterr::Search).to receive(:call).and_return(results)
-      get :songsterr_search, params: { q: "practice etude" }
-
-      doc = response.parsed_body
-      expect(doc.at_css('meta[name=turbo-refresh-method]')['content']).to eq 'morph'
-      etude = doc.at_css('turbo-frame#songsterr_1001')
-      expect(etude.text).to include "Importing…"
-      expect(etude.css('.analysis-log li').map(&:text)).to eq ["Downloading 3 tracks"]
-      expect(etude.at_css('turbo-cable-stream-source')).to be_present
-      study_group = doc.at_css('turbo-frame#songsterr_1002')
-      expect(study_group.at_css('.alert-danger').text).to eq "No usable recording video"
-      expect(study_group.at_css('form[action="/s/songsterr_import"] button').text).to include "Retry Import"
-    end
-
-    it "renders into the search results frame" do
-      allow(Songsterr::Search).to receive(:call).and_return([])
-      request.headers['Turbo-Frame'] = 'songs'
-      get :songsterr_search, params: { q: "zzz" }
-      expect(response.body).to include '<turbo-frame id="songs" target="_top">'
-      expect(response.body).to include "No Songsterr matches for zzz"
-    end
-
-    it "shows Songsterr errors" do
-      allow(Songsterr::Search).to receive(:call).and_raise(Songsterr::Error, "Failed to fetch")
-      get :songsterr_search, params: { q: "x" }
-      expect(response).to be_successful
-      expect(response.parsed_body.at_css('.alert-danger').text).to include "Can't search Songsterr: Failed to fetch"
-    end
-
-    it "goes back to the song search without a query" do
-      get :songsterr_search
-      expect(response).to redirect_to songs_path
-    end
+  it "#songsterr shows the bookmarklet, for the import page to read the song it sends" do
+    get :songsterr
+    doc = response.parsed_body
+    expect(doc.at_css('[data-controller=songsterr-import]')['data-songsterr-import-url-value']).to eq '/s/songsterr'
+    expect(doc.at_css('a.songsterr-bookmarklet')['href']).to start_with('javascript:').and include('"http://test.host/s/songsterr"')
   end
 
   describe "#songsterr_import" do
     include ActiveJob::TestHelper
     include ActiveSupport::Testing::TimeHelpers
 
-    let(:params) { { song_id: '1001', artist: "Tabby", title: "Practice Etude", track_types: %w[bass keys evil] } }
-    let(:match) do
-      Song::SongsterrMatch.new(song_id: 1001, artist: "Tabby", title: "Practice Etude", track_types: %w[bass keys other])
+    let(:data) { songsterr_export_data }
+
+    def import(body = data.to_json)
+      request.headers['Content-Type'] = 'application/json'
+      post :songsterr_import, body:
     end
 
-    it "creates the song without a score, importing it in the background and showing the card's progress" do
+    it "creates the song without a score, importing the export in the background, for the song's page to show its progress" do
       freeze_time do
-        expect { post :songsterr_import, params: }.to change(Song, :count).by 1
+        expect { import }.to change(Song, :count).by 1
         song = Song.sole
         analysis = song.analyses.sole
         expect(song).to have_attributes(source: 'songsterr', title: "Practice Etude", artist: "Tabby", score: nil)
-        expect(analysis).to have_attributes(tool: 'songsterr_import', status: 'queued', settings: match.to_h.as_json)
+        expect(analysis).to have_attributes(tool: 'songsterr_import', status: 'queued')
+        expect(Songsterr::Export.parse(ApplicationUploader.uploaded_file(analysis.settings['export']).read).as_json)
+          .to eq songsterr_export(data).as_json
         expect(SongsterrImportJob).to have_been_enqueued.with(analysis).at(SongProcessingJob::START_DELAY.from_now)
+        expect(response).to have_http_status :created
+        expect(response.location).to eq song_path(song)
       end
-
-      frame = response.parsed_body.at_css('turbo-frame#songsterr_1001')
-      expect(frame.text).to include "Importing…"
-      expect(frame.at_css('turbo-cable-stream-source')).to be_present
-      expect(frame.at_css('form')).to be_nil
     end
 
-    it "imports again into the song imported from the match" do
-      imported = create(:song, title: "Practice Etude", artist: "Tabby", source: :songsterr)
-      expect { post :songsterr_import, params: }.not_to change(Song, :count)
+    it "imports again into the song imported from the same Songsterr song" do
+      imported = create(:song, title: "Renamed", artist: "Tabby", source: :songsterr,
+                               songsterr_song: build(:songsterr_song, id: 1001, song: nil))
+      expect { import }.not_to change(Song, :count)
       expect(imported.analyses.sole).to have_attributes(tool: 'songsterr_import', status: 'queued')
     end
 
-    it "rejects invalid Songsterr ids" do
-      expect { post :songsterr_import, params: params.merge(song_id: 'https://evil.example/') }.not_to have_enqueued_job
-      expect(response).to have_http_status :bad_request
+    it "rejects invalid exports" do
+      expect { import(data.merge('parts' => []).to_json) }.not_to have_enqueued_job
+      expect(response).to have_http_status :unprocessable_content
+      expect(response.body).to eq "Songsterr export has 0 parts for 3 tracks"
+
+      data['current']['image'] = nil
+      import
+      expect(response.body).to eq "Invalid Songsterr song data"
     end
   end
 

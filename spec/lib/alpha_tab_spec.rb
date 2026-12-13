@@ -121,8 +121,9 @@ end
 
 RSpec.describe AlphaTab do
   let(:alpha_tab) { described_class.new }
-  let(:page) { Songsterr::Page.new(file_fixture('songsterr/page.html').read) }
-  let(:parts) { (0..2).map { JSON.parse(Zlib.gunzip(file_fixture("songsterr/#{it}.json.gz").binread)) } }
+  let(:export) { songsterr_export }
+  let(:page) { export.page }
+  let(:parts) { export.parts }
 
   def rest_measure(**options)
     whole_rest = { 'type' => 1, 'duration' => [1, 1], 'rest' => true, 'notes' => [{ 'rest' => true }] }

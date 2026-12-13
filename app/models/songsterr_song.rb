@@ -7,18 +7,15 @@ require 'songsterr'
 # recalculated:
 #
 # * `page`: the tab page's metadata (Songsterr::Page#metadata), other than the song and revision IDs
-# * `parts`: each track's part (Songsterr::Client#tracks), other than its measures and lyrics
+# * `parts`: each track's part (Songsterr::Export#parts), other than its measures and lyrics
 # * `recordingVideoId`: the YouTube video the song's audio and sync points came from
 #
-# Songs imported before this was recorded have no revision ID or data, until they're backfilled (see #backfill).
+# Songs imported before this was recorded have no revision ID or data.
 class SongsterrSong < ApplicationRecord
   # Part keys that are score details, or redundant with the page
   PART_SCORE_KEYS = %w[measures newLyrics songId revisionId].freeze
 
   belongs_to :song
-
-  # Songs imported before their data was recorded
-  scope :without_data, ->{ where(data: {}) }
 
   # Builds the data from a Songsterr page, its tracks' parts, and the video used for the recording
   def self.data_from(page, parts, recording_video_id)
@@ -35,9 +32,6 @@ class SongsterrSong < ApplicationRecord
 
   def tags = page['tags'] || []
 
-  # The song's Songsterr tab page.  Songsterr redirects to its own slug if this one differs.
-  def url = Song::SongsterrMatch.new(song_id: id, artist: song.artist, title: song.title, track_types: []).url
-
   # The initial tempo of the score
   def tempo = parts.first&.dig('automations', 'tempo', 0, 'bpm')
 
@@ -51,34 +45,5 @@ class SongsterrSong < ApplicationRecord
       Song::Track.new(name: track['title'], program: track['instrumentId'], percussion: track['isDrums'],
                       strings: track['tuning']&.size).instrument_type.to_s
     end
-  end
-
-  # Fills in the data of a song imported before it was recorded, from Songsterr's current revision of the song, without
-  # downloading its score or audio.  The revision ID is only recorded if the revision predates the song's score, since the import
-  # used the latest revision at the time.  Also fills in the song's genres, if it has none.  Raises Songsterr::Error if the page
-  # or its tracks can't be fetched.
-  def backfill
-    page = ::Songsterr::Page.fetch(url)
-    page.song_id == id or raise ::Songsterr::Error, "#{url} is Songsterr song #{page.song_id}, not #{id}"
-
-    self.data = self.class.data_from(page, ::Songsterr::Client.new(page).tracks, recording_video_id_from(page))
-    self.revision_id = page.revision_id if Time.zone.parse(page.metadata.fetch('createdAt')) <= score_uploaded_at
-    song.genres = tags if song.genres.empty?
-  end
-
-private
-
-  # The video of the song's audio, named after its YouTube video ID by the import, if it's one of the page's recording videos
-  def recording_video_id_from(page)
-    video_id = song.audio && File.basename(song.audio.original_filename.to_s, '.*')
-    video_id if page.recording_video_ids.include?(video_id)
-  end
-
-  # When the song's score was last stored, which is when it was imported: the score file's modification time, if it's stored in
-  # the file system, or else (or if the file is missing) when the song was created
-  def score_uploaded_at
-    storage = song.score&.storage
-    path = storage.path(song.score.id) if storage.respond_to?(:path)
-    path&.exist? ? path.mtime : song.created_at
   end
 end

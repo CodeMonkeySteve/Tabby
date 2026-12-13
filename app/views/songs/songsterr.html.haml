@@ -1,0 +1,12 @@
+- content_for :title, "Import from Songsterr"
+
+.container{data: { controller: 'songsterr-import', songsterr_import: { url_value: songsterr_songs_path } }}
+  %h1 Import from Songsterr
+  -# shown while importing the song sent by the bookmarklet, otherwise the instructions
+  .songsterr-import-status{hidden: true, data: { songsterr_import_target: 'status' }}
+    .d-flex.align-items-center
+      .spinner-border.spinner-border-sm.me-2{role: 'status', aria: { hidden: true }}
+      %span{data: { songsterr_import_target: 'message' }}
+  .alert.alert-danger{hidden: true, data: { songsterr_import_target: 'error' }}
+  %div{data: { songsterr_import_target: 'instructions' }}
+    = render 'songsterr_bookmarklet'

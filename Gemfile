@@ -50,7 +50,6 @@ gem 'terser'
 
 # import
 gem 'nodo'
-gem 'faraday-follow_redirects'
 gem 'retriable'
 
 group :development do

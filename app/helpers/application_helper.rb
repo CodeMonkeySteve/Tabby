@@ -35,15 +35,6 @@ module ApplicationHelper
     tag.span(song.source_text, class: ['badge', 'source-badge', badge_class])
   end
 
-  # The state of a Songsterr search match's card, from the library's song for it (if any) and the song's Songsterr import
-  def songsterr_import_state(song, analysis)
-    if analysis&.in_progress? then :importing
-    elsif song&.score then :imported
-    elsif analysis&.failed? then :failed
-    else :available
-    end
-  end
-
   # A transcription's transposition choices, e.g. ["-1 semitone", -1] or ["None", 0]
   def transposition_options
     TranscriptionJob::TRANSPOSITIONS.map do |semitones|

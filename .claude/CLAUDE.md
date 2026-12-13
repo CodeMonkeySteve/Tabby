@@ -57,6 +57,11 @@ CRUD), `/pl` (playlists), and `/p/:id` (player view), or `/p/:playlist_id/:id` f
 
 **Player**: The player view (`/p/:id`) renders with `layout: false` — it's a standalone HTML page for score playback with audio synchronization via sync points.
 
+**Songsterr import**: Tabby's server never requests Songsterr, which declines automated access. The user clicks the bookmarklet
+(`lib/songsterr/bookmarklet.js`, minified into a `javascript:` URL by `BookmarkletsHelper`, shown on Settings and `/s/songsterr`)
+on a Songsterr song page. It sends the page's metadata and video sync points to `/s/songsterr` in a URL fragment, where
+`songsterr_import_controller.js` downloads the parts from Songsterr's CDN and posts a `Songsterr::Export` for `SongsterrImportJob`.
+
 **Authentication**: OmniAuth Google OAuth2 flow. Session helpers in `Authentication` concern. `Current.user` holds the authenticated user per-request.
 
 ## Testing
@@ -66,7 +71,7 @@ RSpec with FactoryBot and transactional fixtures. Test helpers in `spec/support/
 - `uploaded_file.rb` — `upload_fixture` for file upload tests
 - `shrine.rb` — in-memory Shrine storage
 
-Fixtures (audio/score files) are in `spec/fixtures/`. `Practice Etude.gp` and the `songsterr/` song (except `search.json`) are
+Fixtures (audio/score files) are in `spec/fixtures/`. `Practice Etude.gp` and the `songsterr/` song are
 generated from `Practice Etude.alphatex` by `node spec/fixtures/generate.mjs`, so edit the source and regenerate them.
 
 JavaScript modules in `app/javascript/lib/` are tested with Node's built-in test runner (`spec/javascript/**/*.test.mjs`).

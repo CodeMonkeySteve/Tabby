@@ -3,7 +3,7 @@
 require 'songsterr'
 
 class SongsController < ApplicationController
-  before_action :find_song, except: %i[index new create songsterr_search songsterr_import]
+  before_action :find_song, except: %i[index new create songsterr songsterr_import]
   before_action :find_playlist, only: :player
 
   def index
@@ -11,34 +11,18 @@ class SongsController < ApplicationController
     @playlists = Current.user.playlists.order(:name)
   end
 
-  # Songsterr songs matching the search, for importing
-  def songsterr_search
-    params[:q].present? or return redirect_to songs_path
+  # The page the Songsterr bookmarklet opens with a song's export in its URL fragment, which never reaches the server; its import
+  # controller downloads the song's parts and posts the export to #songsterr_import
+  def songsterr; end
 
-    # cached, since the page refreshes as its imports progress
-    results = Rails.cache.fetch(['songsterr_search', params[:q]], expires_in: 10.minutes) { Songsterr::Search.call(params[:q]) }
-    @matches = results.map { Song::SongsterrMatch.from_result(it) }
-    @imported = Song.for_songsterr_matches(@matches)
-    @playlists = Current.user.playlists.order(:name)
-  rescue Songsterr::Error => e
-    @error = "Can't search Songsterr: #{e.message}"
-  end
-
-  # Starts importing a Songsterr song into its song (created without a score, if it's new), showing its card's progress
+  # Starts importing a posted Songsterr::Export into its song (created without a score, if it's new), whose page shows the progress
   def songsterr_import
-    match = Song::SongsterrMatch.new(
-      song_id: Integer(params.require(:song_id), 10),
-      artist: params[:artist].to_s,
-      title: params.require(:title),
-      # keeps each track's place, for the page URL's track index
-      track_types: Array(params[:track_types]).map { Song::INSTRUMENT_TYPES.map(&:to_s).include?(it) ? it : 'other' },
-    )
-    song = Song.for_songsterr_matches([match])[match.song_id] ||
-           Song.new(source: :songsterr, title: match.title, artist: match.artist.presence)
-    SongsterrImportJob.start(song, **match.to_h)
-    render partial: 'songsterr_card', locals: { match:, song: }
-  rescue ArgumentError, ActionController::ParameterMissing, ActiveRecord::RecordInvalid
-    head :bad_request
+    export = Songsterr::Export.parse(request.raw_post)
+    song = Song.for_songsterr(export.page)
+    SongsterrImportJob.import(song, export)
+    head :created, location: song_path(song)
+  rescue Songsterr::Error, ActiveRecord::RecordInvalid => e
+    render plain: e.message, status: :unprocessable_content
   end
 
   def show; end

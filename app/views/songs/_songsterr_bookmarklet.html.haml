@@ -1,0 +1,12 @@
+-# How to import from Songsterr, with the bookmarklet that sends a Songsterr song page to Tabby
+%p
+  Drag this button to your bookmarks bar:
+  -# not a link Turbo can follow, and clicking it here just explains where to click it
+  %a.songsterr-bookmarklet.btn.btn-sm.btn-primary.ms-1{href: songsterr_bookmarklet(songsterr_songs_url), data: { turbo: false }}
+    %i.bi.bi-bookmark-plus
+    Send to Tabby
+%ol
+  %li
+    Open a song's tab on
+    = link_to "songsterr.com", 'https://www.songsterr.com/', target: '_blank', rel: 'noopener'
+  %li Click the Send to Tabby bookmark, which opens Tabby to import the song

@@ -11,7 +11,7 @@ Tabby is a music learning and practice application for all instruments, providin
 ## Features
 
 - **Song library** — upload a score, and Tabby reads its title, artist, tempo, and tracks, classifying each track by instrument (guitar, bass, keys, drums, vocals, strings, brass, woodwinds); cover art is found automatically in online music catalogs (Deezer, iTunes)
-- **Songsterr import** — search Songsterr and import a song's score, audio (from YouTube, via `yt-dlp`), and sync points in one step
+- **Songsterr import** — send a song from its Songsterr page with the Send to Tabby bookmarklet, importing its score, audio (from YouTube, via `yt-dlp`), and sync points in one step
 - **Play-along player** — renders the score and plays it along with the backing track, kept in sync by bar-to-millisecond sync points (editable in the player)
 - **Playback controls** — slow down playback, loop a selected range, count in, play a metronome, and mute or solo tracks
 - **Practice Tracking** — records practice statistics and progress toward goals
@@ -97,8 +97,6 @@ bin/bundler-audit                                    # Gem vulnerability scan
 
 | Task | Description |
 | --- | --- |
-| `songsterr:import[url]` | Import a song (score, audio, and sync points) from a Songsterr tab URL |
-| `songsterr:backfill` | Fill in Songsterr metadata for songs imported before it was recorded |
 | `songs:classify_tracks` | Reclassify every song's score tracks by instrument type |
 | `songs:covers` | Fetch cover art for songs without covers |
 | `storage:clean` | Delete stored files that no song references (lists them unless `DELETE=1`) |

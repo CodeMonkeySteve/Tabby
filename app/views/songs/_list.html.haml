@@ -2,14 +2,16 @@
   -# loads the songs (rather than counting them with a query), so the cards below reuse them
   - if @songs.length.zero?
     %p.text-body-secondary= params[:q].present? ? "No songs match #{params[:q].inspect}" : "No songs yet"
+    - if params[:q].present?
+      = link_to "https://www.songsterr.com/?#{{ pattern: params[:q] }.to_query}", class: 'songsterr-search btn btn-outline-primary mb-3',
+        target: '_blank', rel: 'noopener' do
+        %i.bi.bi-globe
+        Search Songsterr
+      %p.small.text-body-secondary
+        Import one from its Songsterr page with the
+        = link_to "Send to Tabby bookmark", songsterr_songs_path
   - else
     %p.song-count.text-body-secondary= pluralize(@songs.length, "song")
-  - if params[:q].present?
-    -# stays in the search results frame, which otherwise navigates the whole page, replacing the page's URL so it refreshes
-    = link_to songsterr_search_songs_path(q: params[:q]), class: 'songsterr-search btn btn-outline-primary mb-3',
-      data: { turbo_frame: 'songs', turbo_action: 'replace' } do
-      %i.bi.bi-globe
-      Search Songsterr
   -# one wrapping row, so the gutters between cards are the same at every width, and cards in a row are the same height
   .row.row-cols-1.row-cols-md-3.g-3.mb-3
     - @songs.each do |song|
