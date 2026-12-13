@@ -8,6 +8,8 @@ abort("The Rails environment is running in production mode!") if Rails.env.produ
 require 'rspec/rails'
 require 'faker'
 
+ActiveRecord::Migration.maintain_test_schema!
+
 RSpec.configure do |config|
   config.file_fixture_path = Rails.root.join('spec/fixtures').to_s
   config.infer_spec_type_from_file_location!
