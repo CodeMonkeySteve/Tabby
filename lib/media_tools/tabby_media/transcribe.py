@@ -34,6 +34,10 @@ BAR_OFFSET_MARKER = "muscriptor:bar_offset="
 # How far above the bass's median pitch a note is taken as another instrument's: an octave and a fifth, beyond which hardly any
 # transcribed notes match a tab's
 OUTLIER_SEMITONES = 19
+# The score's tempo follows the recording's only where it really moves, since its sync points place each bar in the recording
+# anyway: bars are marked with the median tempo of the bars around them, and marked again only when that moves far enough
+TEMPO_WINDOW = 5      # bars
+TEMPO_CHANGE = 3      # BPM
 
 
 def log(message: str) -> None:
@@ -154,19 +158,36 @@ def beat_periods(bars: list[beat_grid.Bar]) -> list[float]:
     return periods + [periods[-1] if periods else 0.5]
 
 
-def write_midi(bars: list[beat_grid.Bar], notes: list[beat_grid.QuantizedNote], path: Path) -> None:
-    """The notes on a bass track, with each beat's tempo and each change of meter"""
+def bar_ends(bars: list[beat_grid.Bar]) -> list[float]:
+    return [bar.start for bar in bars[1:]] + [bars[-1].beats[-1] + beat_periods(bars)[-1]]
+
+
+def bar_tempos(bars: list[beat_grid.Bar]) -> list[int]:
+    """Each bar's tempo (quarter notes a minute) in the score, steady unless the recording's moves (see TEMPO_WINDOW)"""
+    played = [60 * bar.ticks / beat_grid.BEAT_TICKS / (end - bar.start) for bar, end in zip(bars, bar_ends(bars))]
+    half = TEMPO_WINDOW // 2
+    tempos, marked = [], None
+    for index in range(len(played)):
+        tempo = statistics.median(played[max(0, index - half):index + half + 1])
+        if marked is None or abs(tempo - marked) >= TEMPO_CHANGE:
+            marked = round(tempo)
+        tempos.append(marked)
+    return tempos
+
+
+def write_midi(bars: list[beat_grid.Bar], tempos: list[int], notes: list[beat_grid.QuantizedNote], path: Path) -> None:
+    """The notes on a bass track, with each change of tempo and meter"""
     midi = mido.MidiFile(ticks_per_beat=beat_grid.BEAT_TICKS)
     events = []  # (tick, order, message): note ends before starts at the same tick
-    tick, meter, periods = 0, None, iter(beat_periods(bars))
-    for bar in bars:
+    tick, meter, marked = 0, None, None
+    for bar, tempo in zip(bars, tempos):
         if (len(bar.beats), bar.denominator) != meter:
             meter = (len(bar.beats), bar.denominator)
             events.append((tick, 0, mido.MetaMessage("time_signature", numerator=meter[0], denominator=meter[1])))
-        for _beat in bar.beats:
-            quarter = next(periods) * beat_grid.BEAT_TICKS / bar.beat_ticks
-            events.append((tick, 0, mido.MetaMessage("set_tempo", tempo=round(quarter * 1_000_000))))
-            tick += bar.beat_ticks
+        if tempo != marked:
+            marked = tempo
+            events.append((tick, 0, mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(tempo))))
+        tick += bar.ticks
     conductor = mido.MidiTrack()
     bass = mido.MidiTrack([mido.MetaMessage("track_name", name="Bass"), mido.Message("program_change", program=33)])
     note_events = [event for note in notes for event in ((note.start, 2, mido.Message("note_on", note=note.pitch, velocity=96)),
@@ -182,7 +203,7 @@ def write_midi(bars: list[beat_grid.Bar], notes: list[beat_grid.QuantizedNote], 
 
 def sync_points(bars: list[beat_grid.Bar]) -> list[dict]:
     """Each bar's start in the recording, and the last bar's end"""
-    starts = [bar.start for bar in bars] + [bars[-1].beats[-1] + beat_periods(bars)[-1]]
+    starts = [bar.start for bar in bars] + bar_ends(bars)[-1:]
     return [{"barIndex": index, "barOccurence": 0, "barPosition": 0, "millisecondOffset": round(start * 1000)}
             for index, start in enumerate(starts)]
 
@@ -230,20 +251,23 @@ def transcribe(args: argparse.Namespace) -> None:
         note.pitch += args.transpose
     if args.transpose:
         log(f"Transposed by {args.transpose:+d} {'semitone' if abs(args.transpose) == 1 else 'semitones'}")
+    tempos = bar_tempos(bars)
+    changes = sum(1 for tempo, following in zip(tempos, tempos[1:]) if following != tempo)
+    log(f"Tempo {statistics.mode(tempos)} BPM" + (f", changing {changes} {'time' if changes == 1 else 'times'}" if changes else ""))
     midi_path = args.out_dir / "score.mid"
-    write_midi(bars, quantized, midi_path)
+    write_midi(bars, tempos, quantized, midi_path)
 
     log("Engraving the score")
     engrave(midi_path, args.out_dir / "score.musicxml", quantized=True)
 
-    quarters = np.array(beat_periods(bars)) * beat_grid.BEAT_TICKS / bars[0].beat_ticks
     result = {
         "model": args.model,
         "transpose": args.transpose,
         "notes": len(quantized),
         "votedNotes": voted,
         "muscriptorNotes": len(muscriptor_notes),
-        "tempo": round(60 / float(np.median(quarters))),
+        "tempo": statistics.mode(tempos),
+        "tempoChanges": changes,
         "beatsPerBar": statistics.mode(len(bar.beats) for bar in bars),
         "syncPoints": sync_points(bars),
     }

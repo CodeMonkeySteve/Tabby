@@ -52,7 +52,7 @@ task :build, [:commit] => :environment do |_task, args|
       *Build.docker, 'build',
       '-t', "#{Build::MEDIA_IMAGE}:#{tag}",
       '--build-arg', "TABBY_IMAGE=#{Build::IMAGE}:#{tag}",
-      '--secret', "id=hf_token,src=#{ENV['HOME']}/.cache/huggingface/token",
+      '--secret', "id=hf_token,src=#{Dir.home}/.cache/huggingface/token",
       '-f', "#{dir}/Dockerfile.media"
     )
   end

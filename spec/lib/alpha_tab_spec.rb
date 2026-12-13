@@ -111,7 +111,7 @@ class TranscriptionInspector < AlphaTab
       const staff = track.staves[0];
       const notes = staff.bars.flatMap((bar) => bar.voices.flatMap((voice) => voice.beats.flatMap((beat) => beat.notes)));
       return {
-        title: score.title, artist: score.artist, name: track.name, tuning: staff.tuning,
+        title: score.title, artist: score.artist, name: track.name, tuning: staff.tuning, clefs: staff.bars.map((bar) => bar.clef),
         notes: notes.map((note) => [note.string, note.fret, note.realValue]),
         ties: notes.flatMap((note, i) => (note.tieDestination ? [[i, notes.indexOf(note.tieDestination)]] : [])),
       };
@@ -170,6 +170,7 @@ RSpec.describe AlphaTab do
       result, bass = convert([4, 1]) # F, on the E string
       expect(result).to eq('bars' => 4, 'bassStrings' => [4], 'moved' => 0, 'dropped' => 0)
       expect(bass).to include('title' => "Another One Bites the Dust", 'artist' => "Queen", 'name' => "Bass", 'tuning' => [43, 38, 33, 28])
+      expect(bass['clefs']).to eq [3] * 4 # AlphaTab's Clef.F4
       expect(bass['notes'].size).to eq 13
       expect(bass['notes'].first(3)).to eq [[1, 1, 29], [1, 4, 32], [1, 1, 29]]
       expect(bass['notes']).to all(satisfy { |string, fret, _| string.between?(1, 4) && fret.between?(0, 5) })

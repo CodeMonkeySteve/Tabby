@@ -16,6 +16,16 @@ TRIPLET_PENALTY = 0.1     # cost (in beats of onset error) of dividing a beat in
 SWITCH_PENALTY = 0.03     # cost of a beat dividing differently than the one before
 MISSED_DOWNBEAT = 1.0     # cost of a bar starting on a beat not tracked as a downbeat, or not starting on one that is
 SHORT_BAR = 2.5           # cost of a bar shorter than the main meter
+EXTRA_BEAT = (0.35, 0.65)  # a beat this far (in median beats) after the last is the tracker's at double the beat
+MISSED_BEAT = (1.7, 2.3)   # a gap this long between beats is the tracker's at half the beat
+# A tracker can hear a compound meter's 8ths as its beats and its dotted quarters as its bars: bars of 3 beats shorter than this
+# (seconds) are dotted quarters, grouped into bars of 2 (6/8), or of 3 (9/8) at a cost, where the bass's notes start
+COMPOUND_GROUPS = 1.6
+LONG_COMPOUND_BAR = 1.5    # cost of a bar of 3 dotted quarters
+SHORT_COMPOUND_BAR = 3.0   # cost of a bar of 1
+GROUP_NOTE_WINDOW = 0.08   # seconds from a dotted quarter within which a note starts on it
+PITCH_CHANGE_REWARD = 1.0  # for a bar starting on a note of a new pitch (the chord tends to change on the bar)
+LENGTH_REWARD = 1.0        # a second, for the length of the notes starting a bar
 
 
 @dataclass
@@ -45,6 +55,24 @@ class QuantizedNote:
     start: int            # ticks from the first bar's start
     end: int
     pitch: int
+
+
+def one_level(beats):
+    """The beats at the song's main level: a beat tracker can switch to double or half the beat for a while (e.g. through a busy
+    section), which would write those bars in double or half time.  Other switches (e.g. 3:2) are left, as neither fits."""
+    beats = np.asarray(beats, dtype=float)
+    if len(beats) < 3:
+        return beats
+    period = float(np.median(np.diff(beats)))
+    kept = [beats[0]]
+    for beat in beats[1:]:
+        gap = (beat - kept[-1]) / period
+        if EXTRA_BEAT[0] <= gap <= EXTRA_BEAT[1]:
+            continue
+        if MISSED_BEAT[0] <= gap <= MISSED_BEAT[1]:
+            kept.append((kept[-1] + beat) / 2)
+        kept.append(beat)
+    return np.array(kept)
 
 
 def steady_bar_starts(downbeat_flags, meter):
@@ -79,18 +107,73 @@ def steady_bar_starts(downbeat_flags, meter):
     return [i for i, position in enumerate(positions) if position == 0]
 
 
-def beat_grid(beats, downbeats, first_time, last_time):
+def dotted_quarter_beats(downbeats):
+    """The 8ths of a compound meter whose dotted quarters a tracker marked as its bars, each dotted quarter split evenly in three
+    (the tracker's own beats wander within them), and the index of each dotted quarter's first 8th"""
+    groups = one_level(downbeats)
+    eighths = [np.linspace(start, end, 4)[:-1] for start, end in zip(groups, groups[1:])]
+    return np.concatenate(eighths + [groups[-1:]]), list(range(0, 3 * len(eighths) + 1, 3))
+
+
+def compound_bar_starts(beats, groups, notes):
+    """The dotted quarters (beat indices, see COMPOUND_GROUPS) that start bars: by a Viterbi pass over each one's position in
+    its bar, rewarding a bar start for the notes starting on it, as a bass tends to play its longest on the bar, and to change
+    pitch there with the chord"""
+    starts = np.array([note.start for note in notes])
+    lengths = np.array([note.end - note.start for note in notes])
+    pitches = np.array([note.pitch for note in notes])
+
+    def reward(time):
+        here = np.flatnonzero(np.abs(starts - time) < GROUP_NOTE_WINDOW)
+        before = np.flatnonzero(starts < time - GROUP_NOTE_WINDOW)
+        changed = here.size and before.size and pitches[here[0]] != pitches[before[-1]]
+        return -(LENGTH_REWARD * lengths[here].sum() + (PITCH_CHANGE_REWARD if changed else 0.0))
+
+    rewards = [reward(beats[group]) for group in groups]
+    INF = float("inf")
+    cost = np.array([rewards[0], 0.0, INF])  # the first may be its bar's first, or second (after a pickup)
+    back = np.zeros((len(groups), 3), dtype=int)
+    for i in range(1, len(groups)):
+        ends = np.array([cost[0] + SHORT_COMPOUND_BAR, cost[1], cost[2] + LONG_COMPOUND_BAR])
+        back[i] = [int(ends.argmin()), 0, 1]
+        cost = np.array([ends.min() + rewards[i], cost[0], cost[1]])
+    position = int(cost.argmin())
+    positions = []
+    for i in range(len(groups) - 1, -1, -1):
+        positions.append(position)
+        position = back[i, position]
+    positions.reverse()
+    return [group for group, position in zip(groups, positions) if position == 0]
+
+
+def main_meter(bar_lengths):
+    """The bar length (in beats) that covers the most of the song: a tracker's spurious downbeats make many short bars, which
+    shouldn't outvote fewer, longer ones"""
+    covered = np.bincount(bar_lengths, weights=bar_lengths)
+    covered[:2] = 0  # a bar of one beat isn't a meter
+    return int(covered.argmax()) if covered.any() else 4
+
+
+def beat_grid(beats, downbeats, first_time, last_time, notes=()):
     """The beats, extended at the median beat length to whole bars of the main meter from before the first note to after the
-    last, the index of each bar's first beat, and the main meter (beats a bar)"""
+    last, the index of each bar's first beat, the main meter (beats a bar), and whether it's a compound meter of dotted
+    quarters grouped from the tracker's bars (see COMPOUND_GROUPS)"""
     beats = np.asarray(beats, dtype=float)
     period = float(np.median(np.diff(beats)))
     tracked = sorted({int(np.argmin(np.abs(beats - downbeat))) for downbeat in downbeats})
-    meter = int(np.bincount(np.diff(tracked)).argmax()) if len(tracked) > 1 else 4
-    flags = np.zeros(len(beats), dtype=bool)
-    flags[tracked] = True
-    starts = steady_bar_starts(flags, meter)
-    if starts and starts[0] == 0 and not flags[0] and len(starts) > 1:  # the first beat starts a bar only for the pass's sake
-        starts = starts[1:]
+    meter = main_meter(np.diff(tracked)) if len(tracked) > 1 else 4
+    grouped = meter == 3 and meter * period < COMPOUND_GROUPS and len(downbeats) > 2 and len(notes) > 0
+    if grouped:
+        beats, starts = dotted_quarter_beats(downbeats)
+        starts = compound_bar_starts(beats, starts, notes)
+        period = float(np.median(np.diff(beats)))
+        meter = 6
+    else:
+        flags = np.zeros(len(beats), dtype=bool)
+        flags[tracked] = True
+        starts = steady_bar_starts(flags, meter)
+        if starts and starts[0] == 0 and not flags[0] and len(starts) > 1:  # the first beat starts a bar only for the pass's sake
+            starts = starts[1:]
     first = starts[0] if starts else 0
 
     bars_before = int(np.ceil(max(0.0, beats[first] - first_time + period / 4) / (meter * period)))
@@ -106,7 +189,7 @@ def beat_grid(beats, downbeats, first_time, last_time):
         beats = np.append(beats, beats[-1] + period)
     while starts[-1] + meter < len(beats):
         starts.append(starts[-1] + meter)
-    return beats, starts, meter
+    return beats, starts, meter, grouped
 
 
 def choose_divisions(beats, onsets):
@@ -160,8 +243,9 @@ def quantize(notes, beats, downbeats):
     if not notes:
         return [], [], 0.0
     onsets = np.array([note.start for note in notes])
-    beats, bar_starts, meter = beat_grid(beats, downbeats, onsets.min(), max(note.end for note in notes))
-    compound = meter in COMPOUND_METERS and float(np.median(np.diff(beats))) < COMPOUND_MAX_PERIOD
+    beats, bar_starts, meter, grouped = beat_grid(one_level(beats), downbeats, onsets.min(), max(note.end for note in notes),
+                                                  notes)
+    compound = grouped or (meter in COMPOUND_METERS and float(np.median(np.diff(beats))) < COMPOUND_MAX_PERIOD)
     beat_ticks = EIGHTH_TICKS if compound else BEAT_TICKS
     beats = beats + grid_offset(beats, onsets, 2 if compound else 4)
     divisions = [2] * (len(beats) - 1) if compound else choose_divisions(beats, onsets)
