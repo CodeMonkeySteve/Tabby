@@ -11,10 +11,10 @@ module Build
   REGISTRY = 'docker.finagle.org'
   IMAGE = 'tabby'
   DEPLOY_HOST = 'whale'
-  DEPLOY_COMMAND = './web-apps/Tabby/run'
-  MEDIA_IMAGE = "#{IMAGE}-media"
-  #MEDIA_DEPLOY_HOST = 'whale'
-  #MEDIA_DEPLOY_COMMAND = './web-apps/Tabby/run'
+  DEPLOY_COMMAND = '~/web-apps/Tabby/run'
+  MEDIA_IMAGE = "#{IMAGE}-media".freeze
+  MEDIA_DEPLOY_HOST = 'ork'
+  MEDIA_DEPLOY_COMMAND = '~/src/Tabby/platform/run-media'
 
   # Short version tag (the first 8 characters of the commit SHA) for a git commit, branch, or tag
   def version_tag(commit)
