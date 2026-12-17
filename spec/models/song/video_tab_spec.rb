@@ -35,6 +35,36 @@ RSpec.describe Song::VideoTab do
     expect(song.reload.sync_points).to eq sync_points.first(1)
   end
 
+  it "imports a Guitar Pro 8 file with its backing track and sync points, replacing the song's earlier import" do
+    path = directory.join('Etude.gp')
+    FileUtils.cp(file_fixture('Practice Etude (backing track).gp'), path)
+    earlier = Song.import_video_tab!(directory)
+
+    song = Song.import_video_tab!(path)
+    expect(song).to eq earlier
+    expect(song.reload).to have_attributes(source: 'video_tab', title: "Practice Etude", artist: "Tabby", tempo: 96)
+    expect(song.sync_points.pluck('millisecondOffset')).to eq [500, 16500]
+    expect(song.score.original_filename).to eq 'Etude.gp'
+    expect(song.audio.original_filename).to eq "Tabby - Practice Etude.mp3"
+    expect(song.audio.read).to eq file_fixture('empty.mp3').binread
+  end
+
+  it "raises Song::VideoTab::Error for a Guitar Pro file without a backing track" do
+    path = directory.join('score.gp')
+    expect { Song.import_video_tab!(path) }.to raise_error(Song::VideoTab::Error, "#{path} has no backing track")
+    expect(Song.count).to eq 0
+  end
+
+  it "lists the songs in a directory of Guitar Pro files" do
+    files = %w[B.gp A.gp].map { directory.join('songs', it) }
+    directory.join('songs').mkpath
+    FileUtils.touch(files)
+
+    expect(Song.video_tab_paths(directory.join('songs'))).to eq files.reverse
+    expect(Song.video_tab_paths(directory)).to eq [directory]
+    expect(Song.video_tab_paths(files.first)).to eq [files.first]
+  end
+
   it "raises Song::VideoTab::Error for missing files or an unreadable score" do
     directory.join('sync_points.json').delete
     directory.join('audio.json').delete

@@ -101,6 +101,7 @@ bin/bundler-audit                                    # Gem vulnerability scan
 | `songs:covers` | Fetch cover art for songs without covers |
 | `storage:clean` | Delete stored files that no song references (lists them unless `DELETE=1`) |
 | `storage:clean_cache` | Delete cached uploads older than `DAYS` days (default 7; lists them unless `DELETE=1`) |
+| `video_tab:import[path,...]` | Import songs read from tab videos: Guitar Pro 8 files with embedded audio, or directories of them |
 | `build[commit]`, `push[commit]`, `deploy[commit]` | Build, push, and deploy the production Docker image |
 
 ## Deployment

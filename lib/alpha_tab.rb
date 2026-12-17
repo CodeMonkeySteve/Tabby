@@ -19,7 +19,7 @@ class AlphaTab < Nodo::Core
       const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(fileData), settings);
 
       // see https://alphatab.net/docs/reference/types
-      const scoreInfo = { path: path, tracks: [] };
+      const scoreInfo = { path: path, tracks: [], hasBackingTrack: !!score.backingTrack?.rawAudioFile };
       ['album', 'artist', 'copyright', 'instructions', 'music', 'notices', 'subTitle', 'tab', 'tempo', 'title', 'words'].forEach(scoreKey => {
         const value = score[scoreKey];
         if ((value !== undefined) && (value !== null) && (value !== "")) {
