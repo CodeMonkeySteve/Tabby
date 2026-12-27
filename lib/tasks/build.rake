@@ -61,18 +61,14 @@ end
 desc "Build and push the Docker image for a git commit, branch, or tag (default: main) to the registry"
 task :push, [:commit] => :build do |_task, args|
   commit = args[:commit] || 'main'
+
   local = "#{Build::IMAGE}:#{Build.version_tag(commit)}"
   remote = "#{Build::REGISTRY}/#{local}"
+  sh 'podman', 'push', local, remote
+
   local_media = "#{Build::MEDIA_IMAGE}:#{Build.version_tag(commit)}"
   remote_media = "#{Build::REGISTRY}/#{local_media}"
-
-  if Build.podman?
-    sh 'podman', 'push', local, remote
-    sh 'podman', 'push', local_media, remote_media
-  else
-    sh 'sudo', 'docker', 'tag', local, remote
-    sh 'sudo', 'docker', 'push', remote
-  end
+  sh 'podman', 'push', local_media, remote_media
 end
 
 desc "Deploy the pushed Docker image for a git commit, branch, or tag to production"

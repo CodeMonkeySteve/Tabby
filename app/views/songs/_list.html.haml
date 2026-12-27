@@ -3,6 +3,7 @@
   - if @songs.length.zero?
     %p.text-body-secondary= params[:q].present? ? "No songs match #{params[:q].inspect}" : "No songs yet"
     - if params[:q].present?
+      -# inst=guitar, inst=bass, inst=drum
       = link_to "https://www.songsterr.com/?#{{ pattern: params[:q] }.to_query}", class: 'songsterr-search btn btn-outline-primary mb-3',
         target: '_blank', rel: 'noopener' do
         %i.bi.bi-globe
