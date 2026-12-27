@@ -45,7 +45,7 @@ RSpec.describe Songsterr::YouTube do
 
     it "retries, yielding a message before each retry" do
       attempts = 0
-      allow(Open3).to receive(:capture3) { (attempts += 1) < 3 ? forbidden : succeed_with('EtudeOrigin.m4a') }
+      allow(Open3).to receive(:capture3) { ((attempts += 1) < 3) ? forbidden : succeed_with('EtudeOrigin.m4a') }
       messages = []
       expect(described_class.download_audio('EtudeOrigin', dir) { messages << it }).to eq Pathname(dir).join('EtudeOrigin.m4a')
       expect(attempts).to eq 3

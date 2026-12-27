@@ -90,7 +90,7 @@ class Dashboard
   # Consecutive weeks of practice through this week, or through last week if the user hasn't practiced yet this week
   def weeks_in_a_row
     weeks = practice.where(date: ..today).distinct.order(date: :desc).pluck(:date).map { it.beginning_of_week(:monday) }.uniq
-    week = weeks.first == week_start ? week_start : week_start - 1.week
+    week = (weeks.first == week_start) ? week_start : week_start - 1.week
     weeks.drop_while { it > week }.each_with_index.take_while { |start, index| start == week - index.weeks }.size
   end
 

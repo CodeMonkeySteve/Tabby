@@ -25,7 +25,7 @@ module ApplicationHelper
 
   # Attributes of a song's playlist menu icon, highlighted if it's in a playlist
   def playlist_icon_attributes(song, playlists)
-    { class: playlists.any? { it.song_ids.include?(song.id) } ? 'playlist-icon in-playlist' : 'playlist-icon',
+    { class: (playlists.any? { it.song_ids.include?(song.id) }) ? 'playlist-icon in-playlist' : 'playlist-icon',
       data: { song: song.id } }
   end
 

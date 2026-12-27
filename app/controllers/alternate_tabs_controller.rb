@@ -14,7 +14,7 @@ class AlternateTabsController < ApplicationController
       tab = @tabs.in_tuning(attributes[:tuning]).find_or_initialize_by(track_index: attributes[:track_index])
       saved = tab.update(attributes.with_defaults(strings: {}, optimizer: nil))
     rescue ActiveRecord::RecordNotUnique # created concurrently, so found the second time
-      (attempts += 1) == 1 ? retry : raise
+      ((attempts += 1) == 1) ? retry : raise
     end
     saved ? render(json: { id: tab.id }, status: :created) : render(json: tab.errors, status: :unprocessable_content)
   end
