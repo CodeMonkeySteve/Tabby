@@ -68,10 +68,8 @@ group :test do
   gem 'rails-controller-testing'
   gem 'rspec-collection_matchers'
   gem 'rspec-rails'
-  gem 'rubocop-factory_bot'
   gem 'rubocop-rails'
-  gem 'rubocop-rake'
-  gem 'rubocop-rspec'
   gem 'rubocop-rspec_rails'
+  gem 'rubocop-style', github: 'CodeMonkeySteve/rubocop-style', require: false
   gem 'webmock', require: nil
 end

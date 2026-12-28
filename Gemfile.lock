@@ -1,4 +1,14 @@
 GIT
+  remote: https://github.com/CodeMonkeySteve/rubocop-style.git
+  revision: 399d583be3e4e67c0b981113257271356cc3a2bc
+  specs:
+    rubocop-style (1.0.0)
+      rubocop (>= 1.93)
+      rubocop-factory_bot (>= 2.28)
+      rubocop-rake (>= 0.7)
+      rubocop-rspec (>= 3.11)
+
+GIT
   remote: https://github.com/zquestz/omniauth-google-oauth2.git
   revision: 3e118472c917b8f141ece88c8246a0dded417d52
   specs:
@@ -618,11 +628,9 @@ DEPENDENCIES
   retriable
   rspec-collection_matchers
   rspec-rails
-  rubocop-factory_bot
   rubocop-rails
-  rubocop-rake
-  rubocop-rspec
   rubocop-rspec_rails
+  rubocop-style!
   ruby_audit
   sass-rails
   shrine
@@ -817,6 +825,7 @@ CHECKSUMS
   rubocop-rake (0.7.1) sha256=3797f2b6810c3e9df7376c26d5f44f3475eda59eb1adc38e6f62ecf027cbae4d
   rubocop-rspec (3.11.0) sha256=3be37ecf0330634f4e53e0491ed71424daf004e33120bb6c7c5e17d67267c091
   rubocop-rspec_rails (2.34.0) sha256=eb2ae1ff2ff35c62bd3e8a455f1ac213bbdbe8db7e80a2f5b069504940479f9d
+  rubocop-style (1.0.0)
   ruby-progressbar (1.13.0) sha256=80fc9c47a9b640d6834e0dc7b3c94c9df37f08cb072b7761e4a71e22cff29b33
   ruby_audit (3.1.0) sha256=69ecff7ffd1c0066643ac4da3963dfa14297f6e8f166929f07d08f05724fc398
   samovar (2.5.1) sha256=8a9fc41eb8868084f0321eb41678c485cfbc7d282fb306c0be67c3284b1d2394

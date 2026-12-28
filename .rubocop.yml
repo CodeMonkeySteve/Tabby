@@ -1,12 +1,9 @@
-inherit_from: ~/src/rubocop.yml
+inherit_gem: { rubocop-style: 'rubocop.yml' }
 inherit_mode: { merge: ['Exclude'] }
 
 plugins:
-  - 'rubocop-rake'
   - 'rubocop-rails'
-  - 'rubocop-rspec'
   - 'rubocop-rspec_rails'
-  - 'rubocop-factory_bot'
 
 FactoryBot/IdSequence:
   Exclude:
